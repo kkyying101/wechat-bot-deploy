@@ -1679,10 +1679,17 @@ ${message.text}`;
           });
           // 能力层：独立 section，order 更靠后。人格再长也挤不掉它，
           // 面板怎么改人格都不会影响这里的内容。
+          // B站工具来自独立的「刷B站」插件。只有当前 agent 作用域真的能取到
+          // bili_whoami 和 bili_search 时才把 B 站能力写进提示，避免在没装插件
+          // 或群聊白名单没放行时教模型去调不存在的工具。
+          let biliToolsAvailable = false;
+          try {
+            biliToolsAvailable = Boolean(agentCtx.tools?.get?.('bili_whoami') && agentCtx.tools?.get?.('bili_search'));
+          } catch { /* 工具表未就绪时不影响正常回复 */ }
           agentCtx.systemPrompt.section({
             name: 'wechat-access-capabilities', order: 600,
             text: [
-              buildCapabilityGuide({ allowed: allowedTools, kind: message.kind, photo: this.config.image?.enabled === true, endocrine: this.config.endocrine?.enabled === true, openTools: this.config.ownerHarnessTools === true && !toolPolicy }),
+              buildCapabilityGuide({ allowed: allowedTools, kind: message.kind, photo: this.config.image?.enabled === true, endocrine: this.config.endocrine?.enabled === true, openTools: this.config.ownerHarnessTools === true && !toolPolicy, bili: biliToolsAvailable }),
               message.kind === 'group' ? GROUP_CAPABILITIES : '',
               // 只有这个会话真的能调 wx_meme_* 时才提表情包图库。
               // 非 owner 会话被 restrict 到三个工具，此时讲图库等于教它调用

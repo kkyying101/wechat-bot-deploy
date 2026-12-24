@@ -245,6 +245,7 @@ notepad "$cfgDir\config.json"
 - 群白名单里提供的完整 10 个工具：
   `wx_web_search`、`wx_web_extract`、`wx_web_batch`、`wx_memory_save`、`wx_memory_status`、`wx_remind`、`wx_remind_list`、`wx_remind_cancel`、`wx_xhs_note`、`wx_shop_link`
 - 补丁版里的 `wx_web_search` / `wx_web_extract` / `wx_web_batch` 已改为直接调用 DSH 宿主自带的 `ctx.web` 服务（和 `web_search`/`web_fetch` 同一个后端），不再使用 Anysearch，也不再需要 Anysearch 的 key。
+- 如果本机还安装并登录了「刷B站」插件，管理员私聊里会自动把 `bili_whoami` / `bili_search` 等 B 站工具写进她的能力提示；群聊默认白名单不含 `bili_*`，要用就手动加进对应群的白名单。
 
 保存配置后，**完整退出并重开 DSH**。
 

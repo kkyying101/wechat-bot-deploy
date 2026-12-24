@@ -167,6 +167,22 @@ export const CAPABILITY_GROUPS = [
     ],
   },
   {
+    id: 'bili',
+    title: 'B站站内',
+    items: [
+      {
+        tools: ['bili_whoami'],
+        when: '对方问你能不能登录 B 站、能不能用他的 B 站账号搜索或查站内内容时',
+        how: '先调用 bili_whoami 查登录态；它用的是「刷B站」插件的登录凭证，不是 Chrome 网页登录。不要没调用工具就直接说没有登录态',
+      },
+      {
+        tools: ['bili_search', 'bili_subtitle', 'bili_comments'],
+        when: '需要用他的 B 站登录态在 B 站站内搜视频、看字幕或看热门评论时',
+        how: '站内搜视频用 bili_search（可排序）；有 BV 号后，字幕用 bili_subtitle、热门评论用 bili_comments',
+      },
+    ],
+  },
+  {
     id: 'memory',
     title: '记忆与关系',
     items: [
@@ -284,10 +300,12 @@ export const CAPABILITY_RULES = [
  * seven groups would teach the model to try things that are guaranteed to fail.
  * Filtering by `allowed` keeps the guide honest about what THIS session can do.
  */
-export function buildCapabilityGuide({ allowed = null, kind = 'private', photo, endocrine = true, openTools = false } = {}) {
+export function buildCapabilityGuide({ allowed = null, kind = 'private', photo, endocrine = true, openTools = false, bili = false } = {}) {
   const permitted = Array.isArray(allowed) ? new Set(allowed) : null;
   const groups = [];
   for (const group of CAPABILITY_GROUPS) {
+    // B站工具来自独立的「刷B站」插件；没装/没登录时不要教模型去调不存在的工具。
+    if (group.id === 'bili' && !bili) continue;
     const items = group.items
       .map((item) => ({ ...item, tools: item.tools.filter((t) => !permitted || permitted.has(t)) }))
       .filter((item) => item.tools.length);

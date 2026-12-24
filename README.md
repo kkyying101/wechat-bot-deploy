@@ -38,3 +38,4 @@ https://github.com/kkyying101/wechat-bot-deploy
 
 - v1.0.1：群工具白名单改用 DSH 自带的 `web_search` / `web_fetch`，不再依赖 Anysearch 匿名额度。
 - v1.0.2：修复微信 agent 拿不到宿主工具的问题：wx_web_search / wx_web_extract / wx_web_batch 改为直接调用 DSH 宿主的 ctx.web 服务，不再走 Anysearch。
+- v1.0.3：管理员私聊的能力提示中加入 B 站站内工具（bili_whoami / bili_search 等）的使用指引；只有当前 agent 实际拥有这些工具时才出现，群聊需手动放行 bili_*。
