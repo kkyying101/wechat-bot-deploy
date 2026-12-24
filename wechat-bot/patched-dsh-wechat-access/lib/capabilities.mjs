@@ -155,19 +155,34 @@ export const CAPABILITY_GROUPS = [
         how: '一次并行 1–5 个搜索，走 DSH 宿主自带 web 搜索服务',
       },
       {
-        tools: ['wx_xhs_note'],
-        when: '群里有人发小红书笔记链接、或问这篇帖子讲了什么时',
-        how: '传小红书链接，用已登录的浏览器读取标题、作者、正文、图片链接、点赞收藏评论数和部分评论',
-      },
-      {
         tools: ['wx_shop_search'],
         when: '对方让你在淘宝/天猫按关键词搜商品（例如“帮我搜阿迪达斯白色鞋带”），或给的是搜索词而不是单个商品链接时',
-        how: '传关键词，用已登录的正常窗口 Chrome 在淘宝站内搜索，返回标题、当前价（含优惠后/补贴后标注）、店铺、付款人数、商品链接和主图。带拟人延时和频控冷却',
+        how: '传关键词，用已登录的正常窗口 Chrome 在淘宝站内搜索，返回标题、当前价（含优惠后/补贴后标注）、店铺、付款人数、商品链接和主图。登录态在专用 Chrome；先调工具，只有它返回 login_required 才提示重新登录',
+      },
+      {
+        tools: ['wx_jd_search'],
+        when: '对方让你在京东按关键词搜商品，或问“京东上有没有 xxx”时',
+        how: '传关键词，用已登录的正常窗口 Chrome 在京东站内搜索，返回标题、价格、店铺、评论/付款信息、商品链接和主图。京东 PC 搜索可能触发访问频繁风控，工具返回冷却时间时按冷却时间说，不要说成登录态异常',
+      },
+      {
+        tools: ['wx_xianyu_search'],
+        when: '对方让你在闲鱼按关键词搜商品/找二手闲置时',
+        how: '传关键词，用已登录的正常窗口 Chrome 在闲鱼站内搜索，返回标题、价格、想要人数、商品链接和主图。登录态在专用 Chrome；只有工具返回 login_required 才提示重新登录',
+      },
+      {
+        tools: ['wx_xhs_search'],
+        when: '对方让你在小红书按关键词搜笔记/找相关内容时',
+        how: '传关键词，用已登录的正常窗口 Chrome 在小红书站内搜索，返回标题、作者、时间、点赞数、笔记链接和封面图。登录态在专用 Chrome；只有工具返回 login_required 才提示重新登录',
+      },
+      {
+        tools: ['wx_xhs_note'],
+        when: '对方发来小红书笔记链接、或问某篇笔记讲了什么时',
+        how: '传小红书笔记链接，用已登录的浏览器读取标题、作者、正文、图片链接、点赞收藏评论数和部分评论。按关键词找笔记先用 wx_xhs_search',
       },
       {
         tools: ['wx_shop_link'],
         when: '对方发来淘宝/天猫、京东、闲鱼某一个商品的详情链接，或让看这个链接的价格、店铺、规格和图片时',
-        how: '只传单个商品详情链接，用正常窗口 Chrome 和已登录账号打开商品页，读取当前价/价格区间、原价、店铺、SKU 选项和主图。搜索词或搜索/列表页改用 wx_shop_search',
+        how: '只传单个商品详情链接，用正常窗口 Chrome 和已登录账号打开商品页，读取当前价/价格区间、原价、店铺、SKU 选项和主图。按关键词搜商品改用 wx_shop_search / wx_jd_search / wx_xianyu_search',
       },
     ],
   },
@@ -178,12 +193,12 @@ export const CAPABILITY_GROUPS = [
       {
         tools: ['bili_whoami'],
         when: '对方问你能不能登录 B 站、能不能用他的 B 站账号搜索或查站内内容时',
-        how: '先调用 bili_whoami 查登录态；它用的是「刷B站」插件的登录凭证，不是 Chrome 网页登录。不要没调用工具就直接说没有登录态',
+        how: '先调用 bili_whoami 查登录态；它用的是「刷B站」插件的登录凭证，不是 Chrome 网页登录。不要没调用工具就直接说没有登录态；只有它返回 logged_in=false 才说未登录',
       },
       {
         tools: ['bili_search', 'bili_subtitle', 'bili_comments'],
         when: '需要用他的 B 站登录态在 B 站站内搜视频、看字幕或看热门评论时',
-        how: '站内搜视频用 bili_search（可排序）；有 BV 号后，字幕用 bili_subtitle、热门评论用 bili_comments',
+        how: '站内搜视频用 bili_search（可排序），它走的是「刷B站」插件登录态；有 BV 号后，字幕用 bili_subtitle、热门评论用 bili_comments',
       },
     ],
   },

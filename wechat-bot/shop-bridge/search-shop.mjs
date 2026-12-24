@@ -3,13 +3,19 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { ensureBridge, connectBridge, closeBridge } from './bridge-util.mjs';
 
-const keyword = String(process.argv[2] ?? '').trim();
-const limitArg = Number(process.argv[3]);
+const PLATFORMS = {
+  taobao: { label: '淘宝', home: 'https://www.taobao.com/', search: (q) => `https://s.taobao.com/search?q=${encodeURIComponent(q)}`, minGapMs: 5_000, jitterMs: 4_000, cooldownMs: 15 * 60_000 },
+  jd: { label: '京东', home: 'https://www.jd.com/', search: (q) => `https://search.jd.com/Search?keyword=${encodeURIComponent(q)}&enc=utf-8`, minGapMs: 12_000, jitterMs: 8_000, cooldownMs: 30 * 60_000 },
+  xianyu: { label: '闲鱼', home: 'https://www.goofish.com/', search: (q) => `https://www.goofish.com/search?q=${encodeURIComponent(q)}`, minGapMs: 8_000, jitterMs: 5_000, cooldownMs: 30 * 60_000 },
+};
+
+const platform = String(process.argv[2] ?? '').trim().toLowerCase();
+const keyword = String(process.argv[3] ?? '').trim();
+const limitArg = Number(process.argv[4]);
 const limit = Math.min(20, Math.max(1, Number.isFinite(limitArg) ? Math.trunc(limitArg) : 8));
 const STATE_DIR = join(homedir(), '.dsh-shop');
 const RATE_FILE = join(STATE_DIR, 'rate-limit.json');
 const LOCK_FILE = join(STATE_DIR, 'shop-bridge.lock');
-const TAOBAO = { minGapMs: 5_000, jitterMs: 4_000, cooldownMs: 15 * 60_000, home: 'https://www.taobao.com/' };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const rand = (min, max) => Math.floor(min + Math.random() * (max - min + 1));
@@ -19,7 +25,7 @@ const emit = (obj, code = 0) => {
 };
 const localTime = (ts) => new Date(ts).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false });
 
-/* ── 和 read-shop.mjs 共用同一把锁与同一份平台限速状态 ── */
+/* ── 和 read-shop.mjs / search-xhs.mjs 共用同一把锁与同一份平台限速状态 ── */
 function pidAlive(pid) {
   try {
     process.kill(Number(pid), 0);
@@ -66,27 +72,27 @@ async function writeRateState(state) {
   await writeFile(tmp, JSON.stringify(state, null, 2));
   await rename(tmp, RATE_FILE);
 }
-async function gate() {
+async function gate(target) {
   const state = await readRateState();
   const now = Date.now();
-  const blockedUntil = Number(state.taobao?.blockedUntil || 0);
+  const blockedUntil = Number(state[target]?.blockedUntil || 0);
   if (blockedUntil > now) {
-    return { blocked: true, blockedUntil, reason: state.taobao?.reason || '风控冷却中' };
+    return { blocked: true, blockedUntil, reason: state[target]?.reason || '风控冷却中' };
   }
-  const last = Number(state.taobao?.lastRequestAt || 0);
-  const wait = last + TAOBAO.minGapMs + rand(0, TAOBAO.jitterMs) - now;
+  const last = Number(state[target]?.lastRequestAt || 0);
+  const wait = last + PLATFORMS[target].minGapMs + rand(0, PLATFORMS[target].jitterMs) - now;
   if (wait > 0) await sleep(wait);
   return { blocked: false };
 }
-async function markRequest() {
+async function markRequest(target) {
   const state = await readRateState();
-  state.taobao = { ...(state.taobao || {}), lastRequestAt: Date.now() };
+  state[target] = { ...(state[target] || {}), lastRequestAt: Date.now() };
   await writeRateState(state);
 }
-async function markBlocked(reason) {
+async function markBlocked(target, reason) {
   const state = await readRateState();
-  const until = Date.now() + TAOBAO.cooldownMs;
-  state.taobao = { ...(state.taobao || {}), blockedUntil: until, reason, lastRequestAt: Date.now() };
+  const until = Date.now() + PLATFORMS[target].cooldownMs;
+  state[target] = { ...(state[target] || {}), blockedUntil: until, reason, lastRequestAt: Date.now() };
   await writeRateState(state);
   return until;
 }
@@ -104,15 +110,16 @@ async function humanMove(page, { wheel = true } = {}) {
     }
   } catch { /* 页面正在切换时忽略 */ }
 }
-async function humanSearch(page, searchUrl) {
+async function humanSearch(page, target, searchUrl) {
+  const home = PLATFORMS[target].home;
   try {
-    await page.goto(TAOBAO.home, { waitUntil: 'domcontentloaded', timeout: 25_000 });
+    await page.goto(home, { waitUntil: 'domcontentloaded', timeout: 25_000 });
     await sleep(rand(1_600, 3_400));
     await humanMove(page);
     await sleep(rand(700, 1_800));
   } catch { /* 首页失败不阻塞搜索页 */ }
   try {
-    await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 45_000, referer: TAOBAO.home });
+    await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 45_000, referer: home });
   } catch (error) {
     if (!/^https?:/i.test(page.url())) throw error;
   }
@@ -120,111 +127,41 @@ async function humanSearch(page, searchUrl) {
   await humanMove(page);
 }
 
-function detectIssue(diag) {
+function detectIssue(target, diag) {
   const url = diag?.url || '';
   const title = diag?.title || '';
   const body = diag?.body || '';
+  const label = PLATFORMS[target].label;
   let u;
   try { u = new URL(url); } catch { u = null; }
   const host = u?.hostname || '';
   const path = u?.pathname || '';
-  if (/pc-frequent|rate.?limit|访问频繁|访问受限|请稍后重试|操作过于频繁/i.test(`${url} ${title} ${body.slice(0, 1600)}`)) {
-    return { type: 'blocked', reason: '访问频繁/风控' };
+  if (target === 'jd' && (/pc-frequent-pro\.pf\.jd\.com/i.test(url) || /暂时无法展示该商品的信息|访问频繁导致无法搜索|访问频繁导致|抱歉由于访问频繁|请稍后重试/.test(body.slice(0, 3200)))) {
+    return { type: 'blocked', reason: '访问频繁/PC频控' };
+  }
+  if (target === 'xianyu' && /非法访问|为了保障您的体验，请使用正常浏览器访问闲鱼/.test(body)) {
+    return { type: 'blocked', reason: '非正常浏览器访问' };
   }
   if (/(安全验证|人机验证|滑块验证|拖动滑块|请按住滑块|验证码)/.test(`${title} ${body.slice(0, 1200)}`) || /\/(captcha|verify|validate)\b/i.test(path)) {
     return { type: 'blocked', reason: '安全验证' };
   }
-  if (/^(login|passport|plogin)\./i.test(host) || /(^|\.)login\.(taobao|tmall)\.com$/i.test(host) || /\/(login|signin)(\/|[?#]|$)/i.test(path)) {
-    return { type: 'login_required', message: '淘宝登录态可能已失效，需要在专用 Chrome 里重新扫码登录。' };
+  if (/^(login|passport|plogin)\./i.test(host) || /(^|\.)login\.(taobao|tmall|jd|goofish)\.com$/i.test(host) || /\/(login|signin)(\/|[?#]|$)/i.test(path)) {
+    return { type: 'login_required', message: `${label}登录态可能已失效，需要在专用 Chrome 里重新登录。` };
   }
-  if (/(^|\.)world\.taobao\.com$/i.test(host)) {
+  if (target === 'taobao' && /(^|\.)world\.taobao\.com$/i.test(host)) {
     return { type: 'overseas', message: '淘宝搜索被跳到了海外版（world.taobao.com），页面或网络环境异常。' };
   }
   return null;
 }
 
-async function main() {
-  if (!keyword) { emit({ ok: false, error: '缺少搜索关键词' }, 1); return; }
-  if (keyword.length > 100) { emit({ ok: false, error: '搜索关键词太长（最多 100 字）' }, 1); return; }
-  const searchUrl = `https://s.taobao.com/search?q=${encodeURIComponent(keyword)}`;
+async function extractResults(page, max) {
+  return page.evaluate(({ target, max }) => {
+    const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
+    const out = [];
+    const seen = new Set();
 
-  await mkdir(STATE_DIR, { recursive: true });
-  await acquireLock();
-  let started = false;
-  let page = null;
-  try {
-    const gateResult = await gate();
-    if (gateResult.blocked) {
-      emit({
-        ok: false,
-        code: 'cooldown',
-        platform: 'taobao',
-        error: `淘宝正在风控冷却中（${gateResult.reason}），预计 ${localTime(gateResult.blockedUntil)} 后再试。`,
-        retryAfter: localTime(gateResult.blockedUntil),
-      }, 1);
-      return;
-    }
-
-    const launched = await ensureBridge({ headless: false });
-    started = launched.started;
-    const browser = await connectBridge();
-    const context = browser.contexts()[0];
-    page = await context.newPage();
-    await page.setViewportSize({ width: 1440, height: 1000 }).catch(() => {});
-
-    await markRequest();
-    await humanSearch(page, searchUrl);
-    await page.waitForSelector('a[href*="item.taobao.com/item.htm"], a[href*="detail.tmall.com/item.htm"]', { timeout: 12_000 }).catch(() => {});
-    await sleep(rand(800, 1_800));
-
-    const readDiag = () => page.evaluate(() => ({
-      url: location.href,
-      title: document.title,
-      body: document.body.innerText.slice(0, 4000),
-    })).catch(() => ({ url: page.url(), title: '', body: '' }));
-    let diag = await readDiag();
-
-    if (!diag.title && !diag.body) {
-      await sleep(rand(1_500, 3_000));
-      try { await page.reload({ waitUntil: 'domcontentloaded', timeout: 30_000 }); } catch { /* 下面再判断 */ }
-      await sleep(rand(1_200, 2_500));
-      diag = await readDiag();
-    }
-
-    const issue = detectIssue(diag);
-    if (issue) {
-      if (issue.type === 'blocked') {
-        const until = await markBlocked(issue.reason);
-        emit({
-          ok: false,
-          code: 'blocked',
-          platform: 'taobao',
-          error: `${issue.reason === '安全验证' ? '淘宝搜索触发安全验证' : '淘宝搜索触发风控（访问频繁/风控）'}；已进入冷却，预计 ${localTime(until)} 后再试。`,
-          retryAfter: localTime(until),
-          url: diag.url,
-        }, 1);
-      } else {
-        emit({ ok: false, code: issue.type, platform: 'taobao', error: issue.message, url: diag.url }, 1);
-      }
-      return;
-    }
-    if (!diag.title && !diag.body) {
-      const until = await markBlocked('页面空白/加载失败');
-      emit({
-        ok: false,
-        code: 'page_load_failed',
-        platform: 'taobao',
-        error: `淘宝搜索页加载出来是空白（可能被频控或网络被重置）；已冷却到 ${localTime(until)}，届时再试。`,
-        retryAfter: localTime(until),
-        url: diag.url,
-      }, 1);
-      return;
-    }
-
-    const results = await page.evaluate((max) => {
+    if (target === 'taobao') {
       const anchors = [...document.querySelectorAll('a[href*="item.taobao.com/item.htm"], a[href*="detail.tmall.com/item.htm"]')];
-      const out = [];
-      const seen = new Set();
       for (const a of anchors) {
         let href;
         try { href = new URL(a.getAttribute('href') || a.href, location.href); } catch { continue; }
@@ -233,9 +170,9 @@ async function main() {
         seen.add(id);
         const card = a;
         const titleEl = card.querySelector('[class*="title--"]');
-        const title = String(titleEl?.getAttribute('title') || titleEl?.innerText || '').replace(/\s+/g, ' ').trim();
+        const title = norm(titleEl?.getAttribute('title') || titleEl?.innerText || '');
         if (!title) continue;
-        const text = String(card.innerText || '').replace(/\s+/g, ' ');
+        const text = norm(card.innerText);
         let price = null;
         let priceNote = '';
         // 只读卡片可见文本里的第一个 ¥ 价格（主价格）。DOM 里可能有隐藏的券后/原价节点，
@@ -255,30 +192,179 @@ async function main() {
           }
         }
         const salesEl = card.querySelector('[class*="realSales--"]');
-        const sales = String(salesEl?.innerText || (text.match(/\d+(?:\.\d+)?[万+千+]?\s*人付款/) || [''])[0] || '').replace(/\s+/g, ' ').trim();
+        const sales = norm(salesEl?.innerText || (text.match(/\d+(?:\.\d+)?[万+千+]?\s*人付款/) || [''])[0] || '');
         const shopEl = card.querySelector('[class*="shopNameText--"]') || card.querySelector('[class*="shopName--"]');
-        let shop = String(shopEl?.innerText || '').replace(/\s+/g, ' ').trim();
+        let shop = norm(shopEl?.innerText || '');
         if (!shop) {
           const shopWrap = card.querySelector('[class*="shopInfo--"]');
-          if (shopWrap) shop = String(shopWrap.innerText || '').replace(/\s+/g, ' ').replace(/^\S*老店\s*/, '').trim();
+          if (shopWrap) shop = norm(shopWrap.innerText).replace(/^\S*老店\s*/, '');
         }
         const imgEl = card.querySelector('img[class*="mainPic--"]') || card.querySelector('img[src*="alicdn"]');
         let image = imgEl?.getAttribute('src') || imgEl?.getAttribute('data-src') || '';
         if (image.startsWith('//')) image = `https:${image}`;
-        const platform = href.hostname.toLowerCase().includes('tmall.com') ? 'tmall' : 'taobao';
-        const url = `${platform === 'tmall' ? 'https://detail.tmall.com/item.htm' : 'https://item.taobao.com/item.htm'}?id=${encodeURIComponent(id)}`;
+        const p = href.hostname.toLowerCase().includes('tmall.com') ? 'tmall' : 'taobao';
+        const url = `${p === 'tmall' ? 'https://detail.tmall.com/item.htm' : 'https://item.taobao.com/item.htm'}?id=${encodeURIComponent(id)}`;
         const priceText = price != null ? `¥${price}${priceNote ? `（${priceNote}）` : ''}` : '';
-        out.push({ title, price, priceText, priceNote, shop, sales, url, itemId: id, platform, image });
+        out.push({ title, price, priceText, priceNote, shop, sales, url, itemId: id, platform: p, image });
         if (out.length >= max) break;
       }
       return out;
-    }, limit);
+    }
 
+    if (target === 'xianyu') {
+      const anchors = [...document.querySelectorAll('a[class*="feeds-item-wrap"], a[href*="/item?id="]')];
+      for (const a of anchors) {
+        let href;
+        try { href = new URL(a.getAttribute('href') || a.href, location.href); } catch { continue; }
+        const id = href.searchParams.get('id') || '';
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        const card = a;
+        const text = norm(card.innerText);
+        const titleEl = card.querySelector('[class*="row1-wrap-title"]') || card.querySelector('[class*="main-title"]');
+        let title = norm(titleEl?.getAttribute('title') || titleEl?.innerText || '');
+        if (!title) title = norm(text.split(/[¥￥]/)[0] || '').slice(0, 80);
+        if (!title) continue;
+        const m = text.match(/[¥￥]\s*(\d+)(?:\s*\.\s*(\d+))?/);
+        let price = null;
+        if (m) price = Number(m[1] + (m[2] ? `.${m[2]}` : ''));
+        const wants = (text.match(/(\d+(?:\.\d+)?万?)人想要/) || [''])[0];
+        const imgEl = card.querySelector('img[class*="feeds-image"], img[src*="alicdn.com"]');
+        let image = imgEl?.getAttribute('src') || imgEl?.getAttribute('data-src') || '';
+        if (image.startsWith('//')) image = `https:${image}`;
+        out.push({ title, price, priceText: price != null ? `¥${price}` : '', shop: '', sales: '', wants, url: `https://www.goofish.com/item?id=${encodeURIComponent(id)}`, itemId: id, platform: 'xianyu', image });
+        if (out.length >= max) break;
+      }
+      return out;
+    }
+
+    if (target === 'jd') {
+      const cards = [...document.querySelectorAll('#J_goodsList .gl-item, li.gl-item')];
+      for (const card of cards) {
+        const sku = card.getAttribute('data-sku')
+          || card.querySelector('[data-sku]')?.getAttribute('data-sku')
+          || ((card.querySelector('a[href*="item.jd.com/"]')?.getAttribute('href') || '').match(/(\d+)\.html/) || [])[1]
+          || '';
+        const titleEl = card.querySelector('.p-name em, .p-name a');
+        const title = norm(titleEl?.getAttribute('title') || titleEl?.innerText || '');
+        if (!title) continue;
+        const key = sku || title;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const text = norm(card.innerText);
+        const priceEl = card.querySelector('.p-price i, .p-price .price, .p-price');
+        const priceTextRaw = norm(priceEl?.innerText || '');
+        const pm = priceTextRaw.match(/(\d+(?:\.\d+)?)/);
+        const price = pm ? Number(pm[1]) : null;
+        const shopEl = card.querySelector('.p-shop .curr-shop, .p-shop a, .p-shop');
+        const shop = norm(shopEl?.innerText || '');
+        const commitEl = card.querySelector('.p-commit strong a, .p-commit');
+        const sales = norm(commitEl?.innerText || '');
+        const imgEl = card.querySelector('img[data-lazy-img], img[src*="360buyimg"]');
+        let image = imgEl?.getAttribute('data-lazy-img') || imgEl?.getAttribute('src') || '';
+        if (image.startsWith('//')) image = `https:${image}`;
+        const url = sku ? `https://item.jd.com/${encodeURIComponent(sku)}.html` : '';
+        out.push({ title, price, priceText: price != null ? `¥${price}` : '', shop, sales, url, itemId: sku, platform: 'jd', image });
+        if (out.length >= max) break;
+      }
+      return out;
+    }
+
+    return out;
+  }, { target: platform, max });
+}
+
+async function main() {
+  if (!PLATFORMS[platform]) { emit({ ok: false, error: '只支持淘宝/天猫、京东、闲鱼' }, 1); return; }
+  const label = PLATFORMS[platform].label;
+  if (!keyword) { emit({ ok: false, error: '缺少搜索关键词' }, 1); return; }
+  if (keyword.length > 100) { emit({ ok: false, error: '搜索关键词太长（最多 100 字）' }, 1); return; }
+  const searchUrl = PLATFORMS[platform].search(keyword);
+
+  await mkdir(STATE_DIR, { recursive: true });
+  await acquireLock();
+  let started = false;
+  let page = null;
+  try {
+    const gateResult = await gate(platform);
+    if (gateResult.blocked) {
+      emit({
+        ok: false,
+        code: 'cooldown',
+        platform,
+        error: `${label}正在风控冷却中（${gateResult.reason}），预计 ${localTime(gateResult.blockedUntil)} 后再试。`,
+        retryAfter: localTime(gateResult.blockedUntil),
+      }, 1);
+      return;
+    }
+
+    const launched = await ensureBridge({ headless: false });
+    started = launched.started;
+    const browser = await connectBridge();
+    const context = browser.contexts()[0];
+    page = await context.newPage();
+    await page.setViewportSize({ width: 1440, height: 1000 }).catch(() => {});
+
+    await markRequest(platform);
+    await humanSearch(page, platform, searchUrl);
+    const waitSelector = platform === 'taobao'
+      ? 'a[href*="item.taobao.com/item.htm"], a[href*="detail.tmall.com/item.htm"]'
+      : platform === 'jd'
+        ? '#J_goodsList .gl-item, li.gl-item'
+        : 'a.feeds-item-wrap--rGdH_KoF, a[href*="/item?id="]';
+    await page.waitForSelector(waitSelector, { timeout: 12_000 }).catch(() => {});
+    await sleep(rand(800, 1_800));
+
+    const readDiag = () => page.evaluate(() => ({
+      url: location.href,
+      title: document.title,
+      body: document.body.innerText.slice(0, 4000),
+    })).catch(() => ({ url: page.url(), title: '', body: '' }));
+    let diag = await readDiag();
+
+    if (!diag.title && !diag.body) {
+      await sleep(rand(1_500, 3_000));
+      try { await page.reload({ waitUntil: 'domcontentloaded', timeout: 30_000 }); } catch { /* 下面再判断 */ }
+      await sleep(rand(1_200, 2_500));
+      diag = await readDiag();
+    }
+
+    const issue = detectIssue(platform, diag);
+    if (issue) {
+      if (issue.type === 'blocked') {
+        const until = await markBlocked(platform, issue.reason);
+        emit({
+          ok: false,
+          code: 'blocked',
+          platform,
+          error: `${label}搜索触发风控/访问频繁（${issue.reason}）；已进入冷却，预计 ${localTime(until)} 后再试。`,
+          retryAfter: localTime(until),
+          url: diag.url,
+        }, 1);
+      } else {
+        emit({ ok: false, code: issue.type, platform, error: issue.message, url: diag.url }, 1);
+      }
+      return;
+    }
+    if (!diag.title && !diag.body) {
+      const until = await markBlocked(platform, '页面空白/加载失败');
+      emit({
+        ok: false,
+        code: 'page_load_failed',
+        platform,
+        error: `${label}搜索页加载出来是空白（可能被频控或网络被重置）；已冷却到 ${localTime(until)}，届时再试。`,
+        retryAfter: localTime(until),
+        url: diag.url,
+      }, 1);
+      return;
+    }
+
+    const results = await extractResults(page, limit);
     const warnings = [];
     if (!results.length) warnings.push('没有搜到商品（可能没有匹配结果或页面改版）');
     emit({
       ok: true,
-      platform: 'taobao',
+      platform,
       keyword,
       count: results.length,
       requested: limit,
@@ -290,7 +376,7 @@ async function main() {
       fetchedAt: new Date().toISOString(),
     }, 0);
   } catch (error) {
-    emit({ ok: false, code: 'error', platform: 'taobao', error: String(error?.message ?? error).slice(0, 800) }, 1);
+    emit({ ok: false, code: 'error', platform, error: String(error?.message ?? error).slice(0, 800) }, 1);
   } finally {
     await page?.close().catch(() => {});
     if (started) await closeBridge();
