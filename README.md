@@ -37,3 +37,4 @@ https://github.com/kkyying101/wechat-bot-deploy
 ## 变更
 
 - v1.0.1：群工具白名单改用 DSH 自带的 `web_search` / `web_fetch`，不再依赖 Anysearch 匿名额度。
+- v1.0.2：修复微信 agent 拿不到宿主工具的问题：wx_web_search / wx_web_extract / wx_web_batch 改为直接调用 DSH 宿主的 ctx.web 服务，不再走 Anysearch。
