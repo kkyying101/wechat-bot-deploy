@@ -140,19 +140,14 @@ export const CAPABILITY_GROUPS = [
     title: '联网查证',
     items: [
       {
-        tools: ['wx_web_search'],
+        tools: ['web_search'],
         when: '对方问新闻、最近发生的事、你不确定的事实，或需要核验一个说法时',
-        how: '返回带链接的摘要；不要凭记忆编造，搜不到就说搜不到',
+        how: '使用 DSH 自带的搜索，返回带链接的摘要；搜不到就说搜不到',
       },
       {
-        tools: ['wx_web_extract'],
+        tools: ['web_fetch'],
         when: '需要读某个网页的完整正文，而不只是搜索摘要时',
-        how: '只支持公开 http/https 页面',
-      },
-      {
-        tools: ['wx_web_batch'],
-        when: '需要同时比较几件事、或一次收集多条线索时',
-        how: '一次并行 1–5 个搜索',
+        how: '使用 DSH 自带的网页读取，只支持公开 http/https 页面',
       },
       {
         tools: ['wx_xhs_note'],

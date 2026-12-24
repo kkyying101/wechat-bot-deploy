@@ -33,3 +33,7 @@ https://github.com/kkyying101/wechat-bot-deploy
 - 配置模板中的 `<BOT_ACCOUNT_ID>`、`<AGENT_WECHAT_TOKEN>`、`<OWNER_WXID>`、`<GROUP_ID_1>` 需要在新电脑上填写。
 - 可选目录 `optional/fujiang-armor` 不影响微信机器人基本运行，不需要可以跳过。
 - 版本基线：DSH 2.0.24-next、dsh-wechat-access 0.0.4（补丁版）、agent-wechat 4.14.0、Node.js 24。
+
+## 变更
+
+- v1.0.1：群工具白名单改用 DSH 自带的 `web_search` / `web_fetch`，不再依赖 Anysearch 匿名额度。

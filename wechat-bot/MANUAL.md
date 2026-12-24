@@ -230,7 +230,7 @@ notepad "$cfgDir\config.json"
 - `reply.visionGroups` = 需要“收到图片自动触发回复”的群 ID；不需要就写 `[]`
 - `toolPolicies` 里的 `group:<GROUP_ID_1>` 键要改成真实群 ID
 
-模板里有一个群的白名单示例，同时保留 `group:*` / `private:*` 的默认策略。默认策略只给 8 个基础工具；要开放小红书/商城工具，需要**精确到群的键**（见第 7 节）。
+模板里有一个群的白名单示例，同时保留 `group:*` / `private:*` 的默认策略。默认策略只给 6 个基础工具；要开放小红书/商城工具，需要**精确到群的键**（见第 7 节）。
 
 ### 5.3 配置模板里已经包含的当前设置
 
@@ -242,8 +242,9 @@ notepad "$cfgDir\config.json"
 - `reply.mentionSender: false`：默认不自动 @ 触发者
 - `reply.sharedAgent: true`：同一会话共享 agent
 - 记忆、情绪、内分泌、虚拟生活、提醒、表情包等模块开关与当前机器一致
-- 群白名单里提供的完整 10 个工具：
-  `wx_web_search`、`wx_web_extract`、`wx_web_batch`、`wx_memory_save`、`wx_memory_status`、`wx_remind`、`wx_remind_list`、`wx_remind_cancel`、`wx_xhs_note`、`wx_shop_link`
+- 群白名单里提供的完整 9 个工具：
+  `web_search`、`web_fetch`、`wx_memory_save`、`wx_memory_status`、`wx_remind`、`wx_remind_list`、`wx_remind_cancel`、`wx_xhs_note`、`wx_shop_link`
+- `web_search` / `web_fetch` 是 DSH 自带工具，不走 Anysearch；插件的 `wx_web_search` / `wx_web_extract` / `wx_web_batch` 是 Anysearch 实现，群白名单已不再使用它们，避免匿名免费额度耗尽。
 
 保存配置后，**完整退出并重开 DSH**。
 
@@ -445,5 +446,5 @@ $cfg.access.groupIds = $groups
 3. 装补丁插件 → 首次启动 → 退出 DSH
 4. 复制配置模板 → 填 accountId / token / owner wxid / 群 ID → 重启 DSH
 5. 复制 `shop-bridge` → `npm install --omit=dev` → `node start-browser.mjs` → 登录四平台
-6. 群放行 + 群白名单（要 `wx_xhs_note` / `wx_shop_link` 就复制完整 10 项白名单）
+6. 群放行 + 群白名单（要 `wx_xhs_note` / `wx_shop_link` 就复制完整 9 项白名单）
 7. 按第 9 节验收
