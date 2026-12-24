@@ -41,3 +41,4 @@ https://github.com/kkyying101/wechat-bot-deploy
 - v1.0.3：管理员私聊的能力提示中加入 B 站站内工具（bili_whoami / bili_search 等）的使用指引；只有当前 agent 实际拥有这些工具时才出现，群聊需手动放行 bili_*。
 - v1.0.4：新增 wx_shop_search（淘宝/天猫站内按关键词搜索），复用已登录 Chrome，返回标题、价格、店铺、付款人数、链接和主图；wx_shop_link 只读单个商品详情，误传搜索/列表链接会提示改用 wx_shop_search。
 - v1.0.5：补齐平台搜索：wx_jd_search、wx_xianyu_search、wx_xhs_search（沿用已登录 Chrome），并强化能力提示——各平台先调用对应搜索工具，只有工具明确返回 login_required 才提示重新登录，京东 PC 风控返回冷却时间而非登录异常。
+- v1.0.6：新增 wx_send_link_card 原生微信链接卡片（管理员私聊）；修复出站分条把 URL 在 ? 处拆开的问题，裸域名自动补 https://，Markdown 链接转纯链接。

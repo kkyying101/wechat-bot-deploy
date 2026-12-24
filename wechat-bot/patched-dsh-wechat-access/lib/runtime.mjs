@@ -161,12 +161,27 @@ export function splitSegments(text, maxChars = 2000, options = {}) {
   const commaSplit = options?.commaSplit === true;
   const held = [];
   const hold = (match) => `\u0001${held.push(match) - 1}\u0001`;
-  const protectedText = String(text ?? '')
+  // 分条前先把代码/CQ 摘掉，边整理链接边保护 URL。
+  // 代码块先摘，避免改写代码里的示例 URL；URL 再整体摘成占位符，
+  // 后面的句子边界（。！？!?… 和换行）就不会把 ?/#/&/点号 切进链接里。
+  const normalized = String(text ?? '')
     // 围栏代码块：贪婪会跨块，所以用懒匹配；``` 和 ~~~ 两种围栏都认。
     .replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, hold)
     // 行内代码：只收同一行内、不跨行的反引号片段。
     .replace(/`[^`\n]+`/g, hold)
     .replace(/\[CQ:[^\]]*\]/g, hold)
+    // Markdown 链接在微信里不是可点链接：改成「文字 https://...」。
+    .replace(/\[([^\]\n]{1,200})\]\((https?:\/\/[^\s)]+)\)/g, '$1 $2')
+    // 已知平台的裸域名补 https://；已经有协议的不会命中（域名前是 /）。
+    .replace(/(^|[\s（(【「，。！？；：、])((?:[a-z0-9-]+\.)*(?:taobao\.com|tmall\.com|tb\.cn|jd\.com|jd\.hk|3\.cn|goofish\.com|xiaohongshu\.com|xhslink\.com|bilibili\.com|b23\.tv)\/[^\s<>"'）)】\]，。！？；、]*)/gi, '$1https://$2');
+  const protectedText = normalized
+    // 完整 URL 整体保护；末尾的句号/逗号/感叹号/右括号不属于链接，留在外面。
+    .replace(/https?:\/\/[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+/gi, (match) => {
+      const trailing = match.match(/[.,;:!?，。！？；：、）】」』\)\]]+$/);
+      if (!trailing) return hold(match);
+      const url = match.slice(0, match.length - trailing[0].length);
+      return hold(url) + trailing[0];
+    })
     .replace(/(\d),(?=\d)/g, '$1\u0000');
   // commaSplit=true 是旧模式：逗号也拆成独立消息。
   // commaSplit=false（现在的默认）：按完整句子和换行切，逗号留在句内不拆。
@@ -1946,7 +1961,7 @@ ${message.text}`;
         ] : []),
         "要求：一到三句，像随手发的消息，不要问候式开场，不要解释你为什么发，不要提 AI 或工具。",
         "分段：每一句单独一行，不要用逗号把几句连成一行。这些行会像平时聊天那样一条条发出去。",
-    "如果用发送工具（发图、wx_send_message）把话发出去了，就不要再输出正文：正文只在你不用发送工具时才会被发出去，两样都做会重复。",
+    "如果用发送工具（发图、wx_send_message、wx_send_link_card）把话发出去了，就不要再输出正文：正文只在你不用发送工具时才会被发出去，两样都做会重复。",
       ].join("\n");
       // 共享会话下她手里有发送工具：她可能用工具把内容发出去（发图带 caption、
     // 发送工具（wx_send_message），正文只剩「照片发出去了」这种汇报和整段复述。实机上
@@ -3418,6 +3433,40 @@ ${message.text}`;
           text: hasRich ? archiveText : body,
         });
       } catch (error) { archived = false; safeLog(this.logger, '已发送消息归档失败', error); }
+      this.#markSent(kind, peerId);
+      return { status: 'sent', messageId: id, archived };
+    });
+  }
+
+  /** 发一条原生微信链接分享卡片（agent-wechat 的 share send 类型）。 */
+  async sendLinkCard(kind, peerId, card, requestId, signal) {
+    signal = signal ? AbortSignal.any([signal, this.shutdown.signal]) : this.shutdown.signal;
+    checkSignal(signal);
+    assert(this.connected, '微信尚未登录或连接已断开，请先查看 wx_status');
+    const payload = {
+      title: String(card?.title ?? '').trim(),
+      url: String(card?.url ?? '').trim(),
+      description: String(card?.description ?? '').trim(),
+      thumbnailUrl: String(card?.thumbnailUrl ?? '').trim(),
+    };
+    assert(/^https?:\/\//i.test(payload.url), '链接卡片需要完整的 http/https 链接');
+    assert(payload.title, '链接卡片需要标题');
+    return this.ledger.run(requestId, { action: 'send_link_card', kind, peerId, ...payload }, async () => {
+      await this.rate.wait(`${kind}:${peerId}`, signal);
+      const result = await this.client.sendShare(kind, peerId, payload, signal);
+      assert(result?.message_id !== undefined && result?.message_id !== null, '微信接口未返回消息 ID；发送结果不明确，请检查客户端');
+      const id = String(result.message_id);
+      let archived = true;
+      try {
+        await this.store.append({
+          selfId: this.config.selfId, kind, peerId, senderId: this.config.selfId,
+          nickname: 'AI 助手', messageId: id,
+          serverId: String(result?.serverId ?? ''),
+          messageSeq: '', direction: 'out',
+          time: Math.floor(Date.now() / 1000), receivedAt: Date.now(),
+          text: `[链接卡片] ${payload.title}\n${payload.url}`,
+        });
+      } catch (error) { archived = false; safeLog(this.logger, '已发送链接卡片归档失败', error); }
       this.#markSent(kind, peerId);
       return { status: 'sent', messageId: id, archived };
     });

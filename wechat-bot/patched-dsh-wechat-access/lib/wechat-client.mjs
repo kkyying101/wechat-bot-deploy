@@ -464,6 +464,45 @@ export class WechatClient {
     };
   }
 
+  /**
+   * 发一条原生微信链接分享卡片。
+   * card: { title, url, description?, thumbnailUrl? }
+   */
+  async sendShare(kind, peerId, card, signal, options = {}) {
+    const body = {
+      kind: 'share',
+      threadId: String(peerId),
+      title: String(card?.title ?? ''),
+      url: String(card?.url ?? ''),
+    };
+    const description = String(card?.description ?? '').trim();
+    if (description) body.description = description;
+    const thumbnailUrl = String(card?.thumbnailUrl ?? '').trim();
+    if (thumbnailUrl) body.thumbnailUrl = thumbnailUrl;
+    const created = await this.#request('POST', `${this.accountBase}/sends`, {
+      body,
+      signal,
+      idempotencyKey: options.idempotencyKey ?? `share-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+    });
+    const settled = await this.#awaitSend(created.id, signal);
+    if (settled.state !== 'accepted') {
+      const error = new WechatApiError(
+        settled.state === 'uncertain'
+          ? '微信链接卡片发送结果不明确；已停止重试，请人工确认对方是否收到。'
+          : `微信链接卡片发送失败（state=${settled.state}${settled.errorCode ? `, code=${settled.errorCode}` : ''}）`,
+        { retryable: settled.state === 'failed' || settled.state === 'rejected' },
+      );
+      error.send = settled;
+      throw error;
+    }
+    return {
+      message_id: settled.localMessageId ?? settled.id,
+      serverId: settled.serverId ?? null,
+      sendId: settled.id,
+      state: settled.state,
+    };
+  }
+
   /** 兼容 OneBot 时代的调用点；图片固定走 image 上传。 */
   async sendImage(kind, peerId, file, signal, mentions = [], caption = '') {
     return this.sendMedia('image', peerId, file, { mediaKind: 'image', caption, signal });

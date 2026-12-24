@@ -266,6 +266,28 @@ export function makeTools(runtime) {
     return runtime.sendText(args.kind, peer, args.text, rid, exec.signal, args.mentions ?? []);
   });
 
+  tool('wx_send_link_card', '向指定私聊或群聊发送原生微信链接分享卡片（可点击）。url 必须是完整 http/https 链接；title 必填；description 和 thumbnail_url 可选。给用户分享商品或笔记链接时优先用这个工具，卡片本身就是消息，发完不要再输出正文。', {
+    kind: enumeration(['private', 'group']), peer_id: string('会话 ID'), url: string('完整 http/https 链接'),
+    title: string('卡片标题'), description: string('卡片描述，可选'), thumbnail_url: string('卡片缩略图 http/https 地址，可选'),
+    request_id: string('8–160 位唯一操作标识；重试复用'),
+  }, ['kind', 'peer_id', 'url', 'title', 'request_id'], async (args, exec) => {
+    const peer = toPeerId(args.peer_id);
+    const rid = requestId(args.request_id);
+    const url = String(args.url ?? '').trim();
+    const title = String(args.title ?? '').trim();
+    assert(/^https?:\/\//i.test(url), '链接卡片需要完整的 http/https 链接');
+    assert(title, '链接卡片需要标题');
+    let thumbnailUrl = String(args.thumbnail_url ?? '').trim();
+    if (thumbnailUrl) {
+      try {
+        const parsed = new URL(thumbnailUrl);
+        if (!/^https?:$/.test(parsed.protocol) || parsed.port) thumbnailUrl = '';
+        else { parsed.hash = ''; thumbnailUrl = parsed.href; }
+      } catch { thumbnailUrl = ''; }
+    }
+    return runtime.sendLinkCard(args.kind, peer, { url, title, description: String(args.description ?? ''), thumbnailUrl }, rid, exec.signal);
+  });
+
   tool('wx_send_image', '发送一张图片。source 可以是本地绝对路径、http(s) URL、data:image/... 或 base64:// 内容。', {
     kind: enumeration(['private', 'group']), peer_id: string('会话 ID'), source: string('图片来源'),
     caption: string('图片后附带的一句话'), request_id: string('唯一操作标识'),

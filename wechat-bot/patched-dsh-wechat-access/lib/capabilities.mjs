@@ -184,6 +184,11 @@ export const CAPABILITY_GROUPS = [
         when: '对方发来淘宝/天猫、京东、闲鱼某一个商品的详情链接，或让看这个链接的价格、店铺、规格和图片时',
         how: '只传单个商品详情链接，用正常窗口 Chrome 和已登录账号打开商品页，读取当前价/价格区间、原价、店铺、SKU 选项和主图。按关键词搜商品改用 wx_shop_search / wx_jd_search / wx_xianyu_search',
       },
+      {
+        tools: ['wx_send_link_card'],
+        when: '对方让你把商品或笔记链接分享给他，或你搜到合适的结果要直接发给他时',
+        how: '优先用 wx_send_link_card 发微信原生可点击链接卡片：url 用搜索结果里的完整 https 链接，title 用商品/笔记标题，description 可写价格/店铺/点赞，thumbnail_url 用结果里的 image。卡片本身就是要发的消息；发完不要再输出正文，需要配文字就先用 wx_send_message 发一句',
+      },
     ],
   },
   {

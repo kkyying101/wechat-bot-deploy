@@ -25,6 +25,7 @@ export const MANAGER_ONLY_TOOLS = new Set([
   'wx_list_contacts',
   'wx_list_conversations',
   'wx_send_message',
+  'wx_send_link_card',
   'wx_send_image',
   'wx_send_face',
   'wx_group_member_info',
