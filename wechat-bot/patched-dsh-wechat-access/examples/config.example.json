@@ -1,0 +1,98 @@
+{
+  "accountId": "",
+  "ownerIds": [],
+  "dataDir": "./data",
+  "wechat": {
+    "baseUrl": "http://127.0.0.1:6174/v1",
+    "token": "把 wx tokens create 的输出填在这里",
+    "accountId": "",
+    "timeoutMs": 20000,
+    "resumeEvents": true
+  },
+  "access": {
+    "privateMode": "allowlist",
+    "groupMode": "allowlist",
+    "privateIds": [],
+    "groupIds": [],
+    "blockedUsers": [],
+    "blockedGroups": []
+  },
+  "reply": {
+    "private": true,
+    "group": "off",
+    "smartThreshold": 3,
+    "selfNames": [],
+    "interests": [],
+    "learnInterests": true,
+    "maxChars": 2000,
+    "contextMessages": 20,
+    "concurrency": 4,
+    "maxLiveSessions": 64,
+    "commaSplit": true,
+    "sharedAgent": false
+  },
+  "retentionDays": 30,
+  "ownerHarnessTools": false,
+  "rate": {
+    "globalGapMs": 1000,
+    "peerGapMs": 3000,
+    "maxPerMinute": 20
+  },
+  "emotion": {
+    "enabled": false,
+    "perSession": false,
+    "useModel": true,
+    "inject": true,
+    "privacyLevel": 1,
+    "significanceThreshold": 5
+  },
+  "life": {
+    "enabled": true,
+    "inject": true,
+    "autoRefresh": true,
+    "proactive": false
+  },
+  "memes": {
+    "enabled": true,
+    "autoCollect": false,
+    "requireApproval": true,
+    "visionClassify": true,
+    "autoSend": false
+  },
+  "thoughts": {
+    "enabled": true,
+    "inject": true,
+    "limit": 3,
+    "maxAgeHours": 48
+  },
+  "search": {
+    "enabled": true,
+    "apiKey": ""
+  },
+  "steam": {
+    "enabled": false,
+    "apiKey": "",
+    "cacheTtlMs": 60000,
+    "withGames": true,
+    "inject": true,
+    "injectProactive": true,
+    "privateOnly": true
+  },
+  "image": {
+    "enabled": false,
+    "provider": "doubao",
+    "model": "image-gen",
+    "timeoutMs": 120000,
+    "maxPerTurn": 3
+  },
+  "endocrine": {
+    "enabled": false,
+    "inject": true,
+    "injectScope": "owner-private",
+    "autoEvents": true,
+    "autoFlare": false,
+    "moodFromEmotion": true,
+    "cycleLength": 28
+  },
+  "persona": "你是一名友好自然的 AI 微信助手。使用中文简洁聊天，诚实说明自己是 AI；不发送思考过程、工具日志或其他人的私聊内容。"
+}

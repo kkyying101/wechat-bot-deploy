@@ -1,0 +1,157 @@
+/**
+ * 会话级权限。
+ *
+ * 规则和 QQ 版本一致，只有两处为了微信改动：
+ *
+ *   1. 工具名从 qq_* 换成 wx_*。
+ *   2. 群/人的标识是字符串（wxid_xxx / xxx@chatroom），不再有「5–12 位数字」假设。
+ *
+ * 设计意图没变：模型在 A 会话里能读到 B 会话的内容，是隐私事故；
+ * 但「读自己的历史」「撤回自己发的消息」不涉及别人，任何会话都可以。
+ */
+
+import { assert, peerId as toPeerId } from './util.mjs';
+
+/** 允许在普通会话里调用、且不触及其他人的工具。 */
+const SELF_SCOPED = new Set([
+  'wx_status',
+  'wx_read_history',
+  'wx_search_messages',
+  'wx_recall_message',
+]);
+
+/** 只有本机 Harness / 管理员私聊才能用的工具（跨会话、跨人）。 */
+export const MANAGER_ONLY_TOOLS = new Set([
+  'wx_list_contacts',
+  'wx_list_conversations',
+  'wx_send_message',
+  'wx_send_image',
+  'wx_send_face',
+  'wx_group_member_info',
+  'wx_get_group_members',
+  'wx_set_group_card',
+  'wx_group_ban',
+  'wx_set_essence',
+  'wx_send_like',
+  'wx_poke',
+  'wx_repeat_message',
+  'wx_get_user_info',
+  'wx_get_avatar',
+  'wx_get_message',
+  'wx_generate_image',
+  'wx_life_generate',
+  'wx_emotion_adjust',
+  'wx_endocrine',
+  'wx_memory_save',
+  'wx_web_search',
+  'wx_web_extract',
+  'wx_web_batch',
+]);
+
+export class AccessControl {
+  #agents = new WeakMap();
+  constructor(config) { this.config = config; }
+
+  /**
+   * 把会话来源绑定到 agent 上。
+   *
+   * 从 QQ 版移植时漏掉了这个方法，导致每次回复在 setup 阶段直接抛
+   * `this.access.bind is not a function`，消息归档了但一条都回不出去。
+   * 来源只能由传输层给出，不能来自模型参数；管理员私聊自动视为 manager。
+   */
+  bind(agent, record) {
+    const kind = record?.kind === 'group' ? 'group' : 'private';
+    const peerId = String(record?.peerId ?? '');
+    const isManager = record?.isManager === true
+      || (kind === 'private' && this.config.ownerIds.includes(peerId));
+    this.#agents.set(agent, Object.freeze({ ...record, kind, peerId, isManager }));
+  }
+
+  isOwner(context) {
+    return Boolean(context && context.kind === 'private'
+      && this.config.ownerIds.includes(String(context.peerId ?? '')));
+  }
+
+  /** agent 上下文里能否拿到插件自己的会话信息。 */
+  static originOf(agent) {
+    const origin = agent?.origin;
+    if (!origin) return null;
+    return {
+      kind: origin.kind === 'group' ? 'group' : 'private',
+      peerId: String(origin.peerId ?? ''),
+      isManager: origin.isManager === true,
+    };
+  }
+
+  guard(exec) {
+    // ownerHarnessTools=true 表示明确放开全部工具权限，不再按会话限制。
+    if (this.config.ownerHarnessTools === true) return undefined;
+    const origin = this.context(exec?.agent);
+    // 没有 origin = 本机 Harness（面板/CLI），不受会话限制。
+    if (!origin) return undefined;
+    if (origin.isManager) return undefined;
+    // 只读自己的东西：任何来源都放行。
+    if (SELF_SCOPED.has(exec.name)) return undefined;
+    if (MANAGER_ONLY_TOOLS.has(exec.name)) {
+      return '这个操作会触及其他会话或其他人，只能在本机 Harness 或管理员私聊里执行。';
+    }
+    // 其余工具（记忆、情绪、生活）只允许在「当前这个会话」里用。
+    // 微信的 peer_id 可能是任意字符串，形状校验交给调用方，这里只比相等。
+    const target = exec?.args?.peer_id;
+    if (target !== undefined) {
+      let normalized;
+      try { normalized = toPeerId(target); }
+      catch { return '会话 ID 格式不正确。'; }
+      if (normalized !== origin.peerId) {
+        return '只能操作当前会话；跨会话请在本机 Harness 或管理员私聊中执行。';
+      }
+    }
+    return undefined;
+  }
+
+
+  /**
+   * 解析工具参数里的发送目标。
+   *
+   * 管理场景（面板/管理员私聊）可以指定任意会话；普通会话里只能发给
+   * 「当前这个会话」，否则模型一句 `peer_id: 别人的wxid` 就能把消息发出去。
+   */
+  target(args, agent, { management = false } = {}) {
+    const kind = args?.kind === 'group' ? 'group' : 'private';
+    const raw = args?.peer_id;
+    const peerIdValue = toPeerId(raw);
+    if (kind === 'group' && !peerIdValue.endsWith('@chatroom')) {
+      throw new Error('kind=group 时 peer_id 必须是 xxx@chatroom');
+    }
+    if (kind === 'private' && peerIdValue.endsWith('@chatroom')) {
+      throw new Error('kind=private 时 peer_id 不能是群 ID');
+    }
+    if (this.config.ownerHarnessTools === true) return { kind, peerId: peerIdValue };
+    const origin = this.context(agent);
+    if (!origin) return { kind, peerId: peerIdValue };          // 本机 Harness
+    if (origin.isManager && management) return { kind, peerId: peerIdValue };
+    if (peerIdValue !== origin.peerId || kind !== origin.kind) {
+      throw new Error('只能操作当前会话；跨会话请在本机 Harness 或管理员私聊中执行。');
+    }
+    return { kind, peerId: peerIdValue };
+  }
+
+  /** 当前会话本身（工具没给 peer_id 时用）。 */
+  context(agent) {
+    if (!agent) return null;
+    return this.#agents.get(agent) ?? AccessControl.originOf(agent);
+  }
+
+  requireManager(agent) {
+    if (this.config.ownerHarnessTools === true) return;
+    const origin = this.context(agent);
+    // 本机 Harness 视为管理员。
+    if (!origin) return;
+    assert(origin.isManager || this.isOwner(origin), '这个操作只能在管理员私聊里使用。');
+  }
+}
+
+/** 打包成 ctx.tools.guard 需要的形状。 */
+export function pluginToolNames(definitions) {
+  return definitions.map((d) => d.name);
+}

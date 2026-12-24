@@ -1,0 +1,35 @@
+# wechat-bot-deploy
+
+DSH + agent-wechat 微信机器人部署包（脱敏版）。
+
+## 直接下载
+
+最新发布包：
+
+https://github.com/kkyying101/wechat-bot-deploy/releases/latest/download/wechat-bot-deploy.zip
+
+仓库：
+
+https://github.com/kkyying101/wechat-bot-deploy
+
+## 给另一端 DeepSeek 的指令
+
+请下载上面的 ZIP，解压后阅读 `wechat-bot/MANUAL.md`，按手册在这台 Windows 上部署 DSH + agent-wechat 微信机器人。不要把真实的账号、密码、token、Cookie 或群 ID 写进仓库；按手册使用脱敏模板并重新扫码登录。
+
+## 包内容
+
+- `wechat-bot/MANUAL.md`：完整执行手册
+- `wechat-bot/config.template.json`：带占位符的配置模板
+- `wechat-bot/dsh-wechat-access-0.0.4-patched.tgz`：补丁插件安装包
+- `wechat-bot/patched-dsh-wechat-access/`：补丁插件源码目录
+- `wechat-bot/shop-bridge/`：小红书、淘宝/天猫、京东、闲鱼浏览器读取脚本
+- `wechat-bot/optional/fujiang-armor/`：可选全局提示词插件
+- `wechat-bot/persona.example.txt`：人格示例文本
+- `wechat-bot-deploy.zip`：与 Release 附件一致的压缩包
+
+## 说明
+
+- 不包含真实账号、token、Cookie、浏览器配置、agent-wechat 数据或本机路径。
+- 配置模板中的 `<BOT_ACCOUNT_ID>`、`<AGENT_WECHAT_TOKEN>`、`<OWNER_WXID>`、`<GROUP_ID_1>` 需要在新电脑上填写。
+- 可选目录 `optional/fujiang-armor` 不影响微信机器人基本运行，不需要可以跳过。
+- 版本基线：DSH 2.0.24-next、dsh-wechat-access 0.0.4（补丁版）、agent-wechat 4.14.0、Node.js 24。
