@@ -137,7 +137,8 @@
       "wx_remind_list",
       "wx_remind_cancel",
       "wx_xhs_note",
-      "wx_shop_link"
+      "wx_shop_link",
+      "wx_shop_search"
     ],
     "group:*": [
       "wx_web_search",

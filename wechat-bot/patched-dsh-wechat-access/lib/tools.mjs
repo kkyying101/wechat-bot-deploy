@@ -13,6 +13,7 @@ const SHOP_BRIDGE_DIR = process.env.DSH_SHOP_BRIDGE_DIR?.trim()
   || join(homedir(), '.dsh-shop', 'shop-bridge');
 const SHOP_XHS_SCRIPT = join(SHOP_BRIDGE_DIR, 'read-xhs.mjs');
 const SHOP_READ_SCRIPT = join(SHOP_BRIDGE_DIR, 'read-shop.mjs');
+const SHOP_SEARCH_SCRIPT = join(SHOP_BRIDGE_DIR, 'search-shop.mjs');
 const SHOP_HOST_ROOTS = ['taobao.com', 'tmall.com', 'tb.cn', 'jd.com', 'jd.hk', '3.cn', 'goofish.com'];
 const NODE_FOR_BRIDGE = process.env.DSH_NODE_EXE?.trim()
   || (existsSync('C:\\Program Files\\nodejs\\node.exe')
@@ -797,16 +798,20 @@ tool('wx_life_generate', '重新生成虚拟人生：一整周的日程、穿搭
     return data;
   });
 
-  tool('wx_shop_link', '读取淘宝/天猫、京东、闲鱼商品链接：用已登录的正常窗口 Chrome 打开商品页，返回标题、当前价/价格区间、原价、店铺、规格选项和主图。带拟人延时、频率限制和风控冷却；遇到验证/频控会返回原因和可重试时间。', {
-    url: string('商品链接（淘宝/天猫、京东、闲鱼，支持常见短链）'),
+  tool('wx_shop_link', '读取淘宝/天猫、京东、闲鱼单个商品详情链接：用已登录的正常窗口 Chrome 打开商品页，返回标题、当前价/价格区间、原价、店铺、规格选项和主图。只用于商品详情链接；按关键词搜商品请用 wx_shop_search。带拟人延时、频率限制和风控冷却；遇到验证/频控会返回原因和可重试时间。', {
+    url: string('商品详情链接（淘宝/天猫、京东、闲鱼，支持常见短链）'),
   }, ['url'], async (args, exec) => {
     const url = String(args.url ?? '').trim();
     assert(/^https?:\/\//i.test(url), '请提供 http(s) 商品链接');
     let host = '';
-    try { host = new URL(url).hostname.toLowerCase(); } catch { /* 下面统一验证 */ }
+    let pathname = '';
+    try { const parsed = new URL(url); host = parsed.hostname.toLowerCase(); pathname = parsed.pathname; } catch { /* 下面统一验证 */ }
     const hostOk = host === '2.taobao.com'
       || SHOP_HOST_ROOTS.some((root) => host === root || host.endsWith(`.${root}`));
     assert(hostOk, '只支持淘宝/天猫、京东、闲鱼链接');
+    if (host === 's.taobao.com' || (host.endsWith('taobao.com') && /^\/list\//.test(pathname))) {
+      throw new Error('这是淘宝搜索/列表页，不是商品详情链接；按关键词搜商品请用 wx_shop_search，商品详情请传具体商品链接。');
+    }
     let stdout = '';
     let stderr = '';
     try {
@@ -830,6 +835,40 @@ tool('wx_life_generate', '重新生成虚拟人生：一整周的日程、穿搭
       throw new Error('商品抓取脚本返回了非法结果：' + (text || stderr).slice(0, 300));
     }
     assert(data?.ok !== false, data?.error || '商品链接读取失败');
+    return data;
+  });
+
+  tool('wx_shop_search', '在淘宝/天猫站内按关键词搜索商品：用已登录的正常窗口 Chrome 打开淘宝搜索页，返回商品标题、当前价（含优惠后/补贴后标注）、店铺、付款人数、商品链接和主图。适合“帮我搜淘宝的 xxx”“在淘宝上搜 xxx”这类关键词搜索；读取某个商品详情请用 wx_shop_link。带拟人延时、频率限制和风控冷却；遇到验证/频控会返回原因和可重试时间。', {
+    keyword: string('搜索关键词，例如“阿迪达斯 白色鞋带”'),
+    limit: { type: 'integer', description: '返回条数，默认 8，最多 20' },
+  }, ['keyword'], async (args, exec) => {
+    const keyword = String(args.keyword ?? '').trim();
+    assert(keyword, '请提供搜索关键词');
+    assert(keyword.length <= 100, '搜索关键词太长（最多 100 字）');
+    const limit = Math.min(20, Math.max(1, Math.trunc(Number(args.limit) || 8)));
+    let stdout = '';
+    let stderr = '';
+    try {
+      const res = await execFileAsync(NODE_FOR_BRIDGE, [SHOP_SEARCH_SCRIPT, keyword, String(limit)], {
+        timeout: 115_000,
+        maxBuffer: 16 * 1024 * 1024,
+        windowsHide: true,
+        env: { ...process.env, SHOP_BRIDGE_HEADLESS: '0' },
+      });
+      stdout = res.stdout || '';
+      stderr = res.stderr || '';
+    } catch (error) {
+      const raw = String(error?.stdout || '').trim().split(/\r?\n/).pop() || '';
+      let message = '';
+      try { message = JSON.parse(raw)?.error || ''; } catch { /* 用下面的兜底 */ }
+      throw new Error(message || ('淘宝搜索失败：' + String(error?.stderr || error?.message || error).slice(0, 700)));
+    }
+    const text = stdout.trim().split(/\r?\n/).pop() || '';
+    let data;
+    try { data = JSON.parse(text); } catch {
+      throw new Error('淘宝搜索脚本返回了非法结果：' + (text || stderr).slice(0, 300));
+    }
+    assert(data?.ok !== false, data?.error || '淘宝搜索失败');
     return data;
   });
 

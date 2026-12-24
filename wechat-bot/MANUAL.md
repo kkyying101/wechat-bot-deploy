@@ -242,8 +242,8 @@ notepad "$cfgDir\config.json"
 - `reply.mentionSender: false`：默认不自动 @ 触发者
 - `reply.sharedAgent: true`：同一会话共享 agent
 - 记忆、情绪、内分泌、虚拟生活、提醒、表情包等模块开关与当前机器一致
-- 群白名单里提供的完整 10 个工具：
-  `wx_web_search`、`wx_web_extract`、`wx_web_batch`、`wx_memory_save`、`wx_memory_status`、`wx_remind`、`wx_remind_list`、`wx_remind_cancel`、`wx_xhs_note`、`wx_shop_link`
+- 群白名单里提供的完整 11 个工具：
+  `wx_web_search`、`wx_web_extract`、`wx_web_batch`、`wx_memory_save`、`wx_memory_status`、`wx_remind`、`wx_remind_list`、`wx_remind_cancel`、`wx_xhs_note`、`wx_shop_link`、`wx_shop_search`
 - 补丁版里的 `wx_web_search` / `wx_web_extract` / `wx_web_batch` 已改为直接调用 DSH 宿主自带的 `ctx.web` 服务（和 `web_search`/`web_fetch` 同一个后端），不再使用 Anysearch，也不再需要 Anysearch 的 key。
 - 如果本机还安装并登录了「刷B站」插件，管理员私聊里会自动把 `bili_whoami` / `bili_search` 等 B 站工具写进她的能力提示；群聊默认白名单不含 `bili_*`，要用就手动加进对应群的白名单。
 
@@ -294,7 +294,12 @@ node .\read-xhs.mjs "<一条小红书笔记链接>"
 
 # 淘宝 / 天猫 / 京东 / 闲鱼商品链接
 node .\read-shop.mjs "<一条淘宝或京东或闲鱼商品链接>"
+
+# 淘宝 / 天猫关键词搜索（返回标题、价格、店铺、付款人数、商品链接、主图）
+node .\search-shop.mjs "阿迪达斯 白色鞋带" 8
 ```
+
+`search-shop.mjs` 用同一个已登录 Chrome 打开淘宝站内搜索页，解析商品卡片；关键词搜索在插件里对应 `wx_shop_search`，单个商品详情仍用 `wx_shop_link`。两者共用一把任务锁和同一份淘宝限速/风控冷却状态。
 
 成功时会输出 `"ok": true`，并带 `title`、`price` / `priceRange`、`images`、`shop` 等字段。失败时会输出 `ok:false` 和原因。
 
@@ -386,7 +391,7 @@ $cfg.access.groupIds = $groups
 2. **微信在线**：PowerShell 里 `wx status` 能看到 `authenticated: true`、`connection: online`。
 3. **私聊**：用管理员微信给机器人发一句普通消息 → 机器人用大肥鱼人格回复。
 4. **群聊**：在已放行的群里叫「大肥鱼」或 @ 机器人 → 有回复。
-5. **工具白名单**：在该群发小红书链接、淘宝/京东/闲鱼链接，让它读；能调用 `wx_xhs_note` / `wx_shop_link` 并返回内容。
+5. **工具白名单**：在该群发小红书链接、淘宝/京东/闲鱼链接，让它读；能调用 `wx_xhs_note` / `wx_shop_link` 并返回内容；让它“在淘宝搜阿迪达斯白色鞋带”时能调用 `wx_shop_search` 返回商品列表。
 6. **图片**：在 `visionGroups` 里的群发一张图 → 自动识图回复；不在列表的群需要 @ 或叫名字才会带图。
 7. **提醒**：让它创建一个 1 分钟后的提醒 → 到点收到群/私聊消息；`wx_remind_list` 能看到条目。
 8. **浏览器登录态**：关掉专用 Chrome 后重新跑一次 `read-xhs.mjs` 或 `read-shop.mjs` → 仍能读取（如果返回 `login_required`，重新 `start-browser.mjs` 扫码）。
@@ -433,7 +438,8 @@ $cfg.access.groupIds = $groups
 
 - `wx_remind` / `wx_remind_list` / `wx_remind_cancel`：微信群/私聊定时提醒
 - `wx_xhs_note`：用已登录浏览器读取小红书笔记
-- `wx_shop_link`：用正常窗口 Chrome 读取淘宝/天猫、京东、闲鱼商品页
+- `wx_shop_link`：用正常窗口 Chrome 读取淘宝/天猫、京东、闲鱼单个商品详情页
+- `wx_shop_search`：用同一个已登录 Chrome 在淘宝/天猫站内按关键词搜商品，返回标题、价格、店铺、付款人数、商品链接和主图
 - 图片下载重试、小红书/商品图片读取、群内图片自动触发
 - 群工具白名单、群回复模式、句子分条（最多 3 条，不按逗号切）
 - 人设、群触发、记忆/情绪等现有配置
@@ -447,5 +453,5 @@ $cfg.access.groupIds = $groups
 3. 装补丁插件 → 首次启动 → 退出 DSH
 4. 复制配置模板 → 填 accountId / token / owner wxid / 群 ID → 重启 DSH
 5. 复制 `shop-bridge` → `npm install --omit=dev` → `node start-browser.mjs` → 登录四平台
-6. 群放行 + 群白名单（要 `wx_xhs_note` / `wx_shop_link` 就复制完整 10 项白名单）
+6. 群放行 + 群白名单（要 `wx_xhs_note` / `wx_shop_link` / `wx_shop_search` 就复制完整 11 项白名单）
 7. 按第 9 节验收
