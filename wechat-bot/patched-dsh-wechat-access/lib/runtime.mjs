@@ -2951,8 +2951,16 @@ ${message.text}`;
       // 除了当前消息，还要带上最近聊天里出现过的图片：群友经常先发图、
       // 再补一句“看看这个/图里是什么”，触发回复的往往是后面的文字消息。
       const visionEnabled = this.config.reply?.vision !== false;
-      const visionGroup = Array.isArray(this.config.reply?.visionGroups)
-        && this.config.reply.visionGroups.includes(message.peerId);
+      const replyGroupMode = message.kind === 'group'
+        ? ((this.config.reply?.groupModes?.[message.peerId]) || this.config.reply?.group)
+        : null;
+      // visionGroups 原本只管“图片自动触发”。trigger 模式里图片不自动触发，
+      // 但有人用文字/@/名字/引用/拍一拍触发她时，需要能看到这个群最近 30 分钟的图片
+      // （常见场景：先发图，再 @她问“这叫啥”）。这里只影响“被触发后带哪些图”，
+      // 不会让单独一张图自动触发回复。
+      const visionGroup = replyGroupMode === 'trigger'
+        || (Array.isArray(this.config.reply?.visionGroups)
+          && this.config.reply.visionGroups.includes(message.peerId));
       const maxImages = Math.max(0, Number(this.config.reply?.maxImages ?? 4));
       const imageSources = [];
       const seenImages = new Set();
