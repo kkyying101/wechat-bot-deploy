@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 微信消息 → 内部统一结构。
  *
  * 对应 dsh-qq-access 里 `lib/onebot.mjs` 的 `normalizeEvent()`。内部结构
@@ -99,7 +99,11 @@ export function normalizeWechatMessage(message, selfId) {
   const direction = String(message.direction ?? '');
   if (direction && direction !== 'incoming') return null;
 
-  const senderId = String(message.senderId ?? '');
+  const isPat = Number(message.type) === APP && Number(message.appMessageType) === 62 && message.summary?.kind === 'pat';
+  // 拍一拍消息的 senderId 在 daemon 里是 null，实际发起人在 summary.fromId；
+  // 只有 pattedId/targetsSelf 指向自己时，才把它当作“拍我一拍”的触发事件。
+  if (isPat && !(message.summary?.targetsSelf === true || (selfId && String(message.summary?.pattedId ?? '') === String(selfId)))) return null;
+  const senderId = String(message.senderId ?? (isPat ? message.summary?.fromId ?? '' : ''));
   if (!senderId) return null;
   if (selfId && senderId === selfId) return null;
 
@@ -117,7 +121,13 @@ export function normalizeWechatMessage(message, selfId) {
   const ts = createdAt ? Math.floor(new Date(createdAt).getTime() / 1000) : 0;
 
   const mentions = message.mentions ?? {};
-  const mentioned = mentions.self === true || mentions.all === true;
+  const mentionedSelf = mentions.self === true;
+  const mentionedAll = mentions.all === true;
+  const mentionUserIds = Array.isArray(mentions.userIds) ? mentions.userIds : [];
+  const mentionedOthers = mentionUserIds.some((id) => selfId && String(id) !== String(selfId));
+  const mentioned = mentionedSelf || mentionedAll;
+  const bodyText = extractText(message);
+  const text = isPat ? `[拍一拍] ${bodyText || '有人拍了拍你'}` : bodyText;
 
   const quote = message.quote ?? null;
   const replyId = quote ? String(quote.messageId ?? '') : '';
@@ -140,12 +150,17 @@ export function normalizeWechatMessage(message, selfId) {
     nickname: String(message.senderName ?? message.senderId ?? '').slice(0, 80),
     time: ts > 0 ? ts : Math.floor(Date.now() / 1000),
     direction: 'in',
-    text: extractText(message),
+    text,
     mentioned,
+    mentionedSelf,
+    mentionedAll,
+    mentionedOthers,
+    pattedSelf: isPat,
     raw: {
       type: Number(message.type),
       appMessageType: message.appMessageType ?? null,
       threadId,
+      ...(isPat ? { pat: { fromId: senderId, pattedId: String(message.summary?.pattedId ?? '') } } : {}),
     },
   };
 }

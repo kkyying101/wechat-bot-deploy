@@ -81,6 +81,55 @@ export const DEFAULT_INTERESTS = [
 ];
 
 /**
+ * Explicit-trigger gate for `group: "trigger"`.
+ *
+ * Only a real summons counts:
+ *   - self was mentioned directly (@all does NOT count),
+ *   - the message quotes/replies to one of self's messages,
+ *   - someone patted self,
+ *   - self's name appears (unless the message is clearly addressed to someone else),
+ *   - a configured trigger word appears (unless addressed to someone else).
+ *
+ * Returns `{ reply, detail, trigger? }`; `detail` is a stable machine-readable reason.
+ */
+export function triggerDecision(message, { selfId = '', selfNames = [], triggerWords = [], quotedSelf = false } = {}) {
+  const text = String(message?.text ?? '');
+  const lower = text.toLowerCase();
+  const mentionedSelf = message?.mentionedSelf === true;
+  const mentionedAll = message?.mentionedAll === true;
+  const mentionedOthers = message?.mentionedOthers === true
+    || (Array.isArray(message?.mentionUserIds) && message.mentionUserIds.some((id) => String(id) !== String(selfId)));
+  const patSelf = message?.pattedSelf === true || /^\s*\[拍一拍\]/.test(text);
+  const leadingAt = /^\s*[@＠]/.test(text);
+  const quotedOther = Boolean(message?.replyId) && message?.quoted
+    && String(message.quoted.senderId ?? '') !== String(selfId);
+  const names = [selfId, ...(Array.isArray(selfNames) ? selfNames : [])]
+    .map((n) => String(n ?? '').trim().toLowerCase())
+    .filter(Boolean);
+  const nameHit = names.find((n) => lower.includes(n)) || '';
+  // 手打的 "@大肥鱼" 不一定出现在微信 mention 名单里；只要文本里有她的名字，
+  // 仍然按名字触发。真实的 @别人 / @全体 会由 mentionedOthers / mentionedAll 拦下。
+  const addressedToOther = !mentionedSelf && (mentionedOthers || mentionedAll || quotedOther || (leadingAt && !nameHit));
+  const wordHit = (Array.isArray(triggerWords) ? triggerWords : [])
+    .map((w) => String(w ?? '').trim())
+    .filter(Boolean)
+    .find((w) => lower.includes(w.toLowerCase())) || '';
+
+  let detail = 'no-trigger';
+  if (mentionedSelf) detail = 'mention-self';
+  else if (quotedSelf) detail = 'quote-self';
+  else if (patSelf) detail = 'pat-self';
+  else if (!addressedToOther && nameHit) detail = 'name';
+  else if (!addressedToOther && wordHit) detail = 'trigger-word';
+  return {
+    reply: detail !== 'no-trigger',
+    detail,
+    ...(detail === 'name' ? { trigger: nameHit } : {}),
+    ...(detail === 'trigger-word' ? { trigger: wordHit } : {}),
+  };
+}
+
+/**
  * Score one group message.
  *
  * Returns `{ reply, score, reason, detail }`. `reason` is the strongest single

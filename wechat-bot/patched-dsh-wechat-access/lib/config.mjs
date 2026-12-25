@@ -65,7 +65,7 @@ export function bootstrapConfig({ accountId = '', ownerIds = [], platform = proc
     // 开箱默认拒绝：白名单为空 + allowlist 意味着没有任何人/群会触发回复。
     // 用户必须在面板里把具体的人/群加进白名单，插件才会回应。
     access: { privateMode: 'allowlist', groupMode: 'allowlist', privateIds: [], groupIds: [], blockedUsers: [], blockedGroups: [] },
-    reply: { private: true, group: 'off', groupModes: {}, visionGroups: [], smartThreshold: 3, selfNames: [], interests: [], learnInterests: true, maxChars: 2000, contextMessages: 20, concurrency: 4, maxLiveSessions: 64, commaSplit: false, maxSegments: 3, sharedAgent: false },
+    reply: { private: true, group: 'off', groupModes: {}, visionGroups: [], smartThreshold: 3, selfNames: [], triggerWords: ['帮我', '帮忙'], interests: [], learnInterests: true, maxChars: 2000, contextMessages: 20, concurrency: 4, maxLiveSessions: 64, commaSplit: false, maxSegments: 3, sharedAgent: false },
     retentionDays: 30, ownerHarnessTools: false, toolPolicies: {},
     rate: { globalGapMs: 1000, peerGapMs: 3000, maxPerMinute: 20 },
     emotion: { enabled: false, perSession: false, useModel: true, inject: true, privacyLevel: 1, significanceThreshold: 5 },
@@ -147,15 +147,15 @@ export function normalizeConfig(raw, filePath = defaultConfigPath()) {
   for (const mode of [access.privateMode, access.groupMode]) assert(['all', 'allowlist', 'disabled'].includes(mode), '访问模式必须为 all / allowlist / disabled');
   const reply = {
     private: raw.reply?.private ?? true,
-    // off = 只归档；mention = 仅被 @；smart = 感兴趣/与自己有关/被 @；all = 每条都回。
+    // off = 只归档；mention = 仅被 @；smart = 感兴趣/与自己有关/被 @；trigger = 明确触发才回；all = 每条都回。
     // 默认 off：群聊里默认不回。
     // 群里消息又多又杂，默认「smart」会让新用户一装好就在一堆群里被认成话痨 ——
     // 而且是拿她的身份在公开群里说话，风险比私聊大得多。要开自己开。
     group: raw.reply?.group ?? 'off',
-    // 按群覆盖回复模式：{ "xxx@chatroom": "all" | "smart" | "mention" | "off" }。
-    // 小群可以全量触发，大群保留 smart，互不影响。
+    // 按群覆盖回复模式：{ "xxx@chatroom": "all" | "smart" | "trigger" | "mention" | "off" }。
+    // trigger = 只有明确触发才回（@她本人/引用她/拍一拍她/叫她名字/触发词）。
     groupModes: Object.fromEntries(Object.entries(raw.reply?.groupModes ?? {})
-      .filter(([id, mode]) => /@chatroom$/.test(String(id)) && ['off', 'mention', 'smart', 'all'].includes(mode))
+      .filter(([id, mode]) => /@chatroom$/.test(String(id)) && ['off', 'mention', 'smart', 'trigger', 'all'].includes(mode))
       .map(([id, mode]) => [String(id), mode])),
     // 这些群里收到图片消息时自动触发识图回复（不需要 @ 或叫名字）。
     visionGroups: (Array.isArray(raw.reply?.visionGroups) ? raw.reply.visionGroups : [])
@@ -168,6 +168,11 @@ export function normalizeConfig(raw, filePath = defaultConfigPath()) {
       .map((x) => String(x ?? '').trim())
       .filter((x) => x && x.length <= 20)
       .slice(0, 10),
+    // trigger 模式下，消息里出现这些词也算明确触发（默认「帮我」「帮忙」）。
+    triggerWords: (Array.isArray(raw.reply?.triggerWords) ? raw.reply.triggerWords : ['帮我', '帮忙'])
+      .map((x) => String(x ?? '').trim())
+      .filter((x) => x && x.length <= 20)
+      .slice(0, 20),
     // 感兴趣的话题词；留空用内置默认表。
     interests: (Array.isArray(raw.reply?.interests) ? raw.reply.interests : [])
       .map((x) => String(x ?? '').trim())
@@ -221,7 +226,7 @@ export function normalizeConfig(raw, filePath = defaultConfigPath()) {
     // 变成了带标签的语句，reply.sharedAgent 永远是 undefined，功能整个失效。
     sharedAgent: raw.reply?.sharedAgent === true,
   };
-  assert(typeof reply.private === 'boolean' && ['off', 'mention', 'smart', 'all'].includes(reply.group), 'reply.private 必须为布尔值，reply.group 为 off / mention / smart / all');
+  assert(typeof reply.private === 'boolean' && ['off', 'mention', 'smart', 'trigger', 'all'].includes(reply.group), 'reply.private 必须为布尔值，reply.group 为 off / mention / smart / trigger / all');
   const sections = raw.persona ?? '你是一名友好、自然的微信助手。用中文简洁聊天；诚实说明你是 AI。不要把思考过程、工具日志或其他人的私人信息发到聊天中。';
   assert(typeof sections === 'string' && sections.length <= 12_000, 'persona 必须是最多 12000 字符的字符串');
   return {

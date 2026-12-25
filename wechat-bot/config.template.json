@@ -23,7 +23,7 @@
   },
   "reply": {
     "private": true,
-    "group": "smart",
+    "group": "trigger",
     "mentionSender": false,
     "smartThreshold": 3,
     "selfNames": [
@@ -54,6 +54,10 @@
     "groupModes": {},
     "visionGroups": [
       "<GROUP_ID_1>"
+    ],
+    "triggerWords": [
+      "帮我",
+      "帮忙"
     ]
   },
   "retentionDays": 30,

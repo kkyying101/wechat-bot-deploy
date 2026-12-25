@@ -139,7 +139,7 @@ async function readBody(req) {
 }
 
 const PATCHABLE = {
-  reply: ['private', 'group', 'groupModes', 'visionGroups', 'maxChars', 'contextMessages', 'linkParse', 'linkMaxImages', 'smartThreshold', 'selfNames', 'interests', 'learnInterests', 'idleMs', 'maxLiveSessions', 'debounceMs', 'avoidRepeat', 'repeatThreshold', 'mentionSender', 'maxImages', 'vision', 'timeoutMs', 'commaSplit', 'maxSegments', 'sharedAgent'],
+  reply: ['private', 'group', 'groupModes', 'visionGroups', 'maxChars', 'contextMessages', 'linkParse', 'linkMaxImages', 'smartThreshold', 'selfNames', 'triggerWords', 'interests', 'learnInterests', 'idleMs', 'maxLiveSessions', 'debounceMs', 'avoidRepeat', 'repeatThreshold', 'mentionSender', 'maxImages', 'vision', 'timeoutMs', 'commaSplit', 'maxSegments', 'sharedAgent'],
   access: ['privateMode', 'groupMode', 'privateIds', 'groupIds', 'blockedUsers', 'blockedGroups'],
   wechat: ['baseUrl', 'token', 'accountId', 'timeoutMs', 'resumeEvents'],
   poll: ['enabled', 'intervalMs', 'count'],

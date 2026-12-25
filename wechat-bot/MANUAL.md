@@ -227,7 +227,7 @@ notepad "$cfgDir\config.json"
 - `wechat.token` = 新 token
 - `wechat.accountId` 和根级 `accountId` = 机器人账号 ID
 - `access.groupIds` = 允许机器人工作的群 ID 列表
-- `reply.visionGroups` = 需要“收到图片自动触发回复”的群 ID；不需要就写 `[]`
+- `reply.visionGroups` = 在非 `trigger` 模式下需要“收到图片自动触发回复”的群 ID；不需要就写 `[]`。`trigger` 模式下单独发图不会触发，必须带触发词/名字/@/引用/拍一拍
 - `toolPolicies` 里的 `group:<GROUP_ID_1>` 键要改成真实群 ID
 
 模板里有一个群的白名单示例，同时保留 `group:*` / `private:*` 的默认策略。默认策略只给 8 个基础工具；要开放小红书/商城工具，需要**精确到群的键**（见第 7 节）。
@@ -236,7 +236,9 @@ notepad "$cfgDir\config.json"
 
 - 人设 `persona`：大肥鱼（可在 JSON 里改成你需要的文案）
 - `ownerHarnessTools: true`：管理员私聊使用宿主完整工具；群和非管理员私聊受白名单限制
-- `reply.group: "smart"`：群聊智能触发
+- `reply.group: "trigger"`：群聊只有明确触发才回复（@她本人 / 引用她的消息 / 拍一拍她 / 叫名字 / 触发词）
+- `reply.selfNames`：她的名字/别名，例如 `大肥鱼`、`肥鱼`
+- `reply.triggerWords`：触发词，默认 `帮我`、`帮忙`
 - `reply.vision: true`：启用图片输入
 - `reply.commaSplit: false`、`reply.maxSegments: 3`：按句子分最多 3 条，保留逗号
 - `reply.mentionSender: false`：默认不自动 @ 触发者
@@ -342,7 +344,7 @@ node .\search-xhs.mjs "阿迪达斯 白色鞋带" 8
 - 群聊按 `toolPolicies["group:<群ID>"]` 限制可调用工具；没有匹配到精确键时退回 `group:*`。
 - 非管理员私聊按 `private:*` 限制。
 - 群本身还必须在 `access.groupIds` 里（`access.groupMode: "allowlist"`）；否则消息会被忽略。
-- `reply.visionGroups` 是独立的“收到图片自动触发回复”群列表，只放你想自动识图的群。
+- `reply.visionGroups` 是独立的“收到图片自动触发回复”群列表，只在非 `trigger` 模式下生效；`trigger` 模式下图片要带名字/触发词/@/引用/拍一拍才会回。
 
 ### 7.2 给另一个群复制完整白名单
 
@@ -370,7 +372,7 @@ $cfg.access.groupIds = $groups
 )
 ```
 
-保存后重启 DSH。`visionGroups` 不会由这段代码自动复制，需要自动识图就手动把目标群 ID 加进去。
+保存后重启 DSH。`visionGroups` 不会由这段代码自动复制；它只在非 `trigger` 模式下用于图片自动触发。
 
 ### 7.3 群回复模式
 
@@ -378,11 +380,19 @@ $cfg.access.groupIds = $groups
 
 ```json
 "groupModes": {
-  "<GROUP_ID_1>": "smart"
+  "<GROUP_ID_1>": "trigger"
 }
 ```
 
-可选值：`smart`（默认，智能判断）、`mention`（只有被 @ 或叫名字才回）、`all`（所有消息都回）、`off`（关闭）。群多时按需设置。
+可选值：
+
+- `trigger`：**只有明确触发才回复**。触发条件：单独 @ 她本人、引用她的消息、拍一拍她、消息里出现她的名字（`reply.selfNames`），或出现触发词（`reply.triggerWords`，默认 `帮我`、`帮忙`）。@全体不算触发；群里单独发图/贴纸不触发；别人接话不触发。
+- `mention`：仅被 @（或 @全体）时回复。
+- `smart`：按评分和兴趣判断，容易话多。
+- `all`：每条群消息都回。
+- `off`：只归档，不回复。
+
+`reply.selfNames` 是她的名字列表（当前：大肥鱼、肥鱼、鱼鱼、小鱼、鲸鱼、本鲸、本鱼）；`reply.triggerWords` 是触发词列表。trigger 模式下有人引用别人消息或开头 @ 别人时，名字/触发词不会误触发。私聊不受群触发模式影响。
 
 ## 8. 可选：全局提示词插件 fujiang-armor
 
@@ -404,9 +414,9 @@ $cfg.access.groupIds = $groups
 1. **DSH 加载插件**：侧边栏能看到微信接入，状态是已连接，没有“还没连上微信”。
 2. **微信在线**：PowerShell 里 `wx status` 能看到 `authenticated: true`、`connection: online`。
 3. **私聊**：用管理员微信给机器人发一句普通消息 → 机器人用大肥鱼人格回复。
-4. **群聊**：在已放行的群里叫「大肥鱼」或 @ 机器人 → 有回复。
+4. **群聊触发**：在已放行的群里叫「大肥鱼」、单独 @ 机器人、引用她的消息、拍一拍她，或说「帮我…」→ 有回复；普通闲聊、只 @ 全体、只发图不配触发词/名字 → 不回复。私聊不受影响。
 5. **工具白名单**：在该群发小红书链接、淘宝/京东/闲鱼链接，让它读；能调用 `wx_xhs_note` / `wx_shop_link` 并返回内容；让它分别在淘宝、京东、闲鱼搜“阿迪达斯白色鞋带”时能调用 `wx_shop_search` / `wx_jd_search` / `wx_xianyu_search`；让它在小红书搜同一关键词时能调用 `wx_xhs_search`。
-6. **图片**：在 `visionGroups` 里的群发一张图 → 自动识图回复；不在列表的群需要 @ 或叫名字才会带图。
+6. **图片**：`trigger` 模式下，群里单独发图/贴纸不回复；带名字、触发词、@她、引用她或拍一拍她时才会识图并回复。非 `trigger` 模式下 `visionGroups` 里的群仍按原逻辑自动识图。
 7. **提醒**：让它创建一个 1 分钟后的提醒 → 到点收到群/私聊消息；`wx_remind_list` 能看到条目。
 8. **浏览器登录态**：关掉专用 Chrome 后重新跑一次 `read-xhs.mjs` 或 `read-shop.mjs` → 仍能读取（如果返回 `login_required`，重新 `start-browser.mjs` 扫码）。
 9. **重启电脑**：DSH 和微信插件恢复连接；如设置了 agent-wechat 登录时任务，确认守护进程自动起来。
@@ -459,7 +469,7 @@ $cfg.access.groupIds = $groups
 - `wx_xhs_search`：在小红书站内按关键词搜笔记，返回标题、作者、点赞、笔记链接和封面
 - `wx_send_link_card`：管理员私聊里发原生微信链接分享卡片（可点击）；URL/裸域名/Markdown 链接在出站时自动保护或规范化
 - 图片下载重试、小红书/商品图片读取、群内图片自动触发
-- 群工具白名单、群回复模式、句子分条（最多 3 条，不按逗号切）
+- 群工具白名单、群回复模式（新增 `trigger`：@她本人 / 引用 / 拍一拍 / 名字 / 触发词才回）、句子分条（最多 3 条，不按逗号切）
 - 人设、群触发、记忆/情绪等现有配置
 
 ---

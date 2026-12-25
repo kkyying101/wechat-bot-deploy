@@ -20,7 +20,7 @@ import { VirtualLife } from './virtual-life.mjs';
 import { VirtualLifeGenerator } from './virtual-life-generate.mjs';
 import { buildCapabilityGuide } from './capabilities.mjs';
 import { ThoughtStore, renderThoughtBlock } from './thoughts.mjs';
-import { scoreGroupMessage, InterestLearner, extractTopicWords, DEFAULT_INTERESTS } from './group-gate.mjs';
+import { scoreGroupMessage, triggerDecision, InterestLearner, extractTopicWords, DEFAULT_INTERESTS } from './group-gate.mjs';
 import { timeFields, nowLine, idleNotice, relativeTime } from './time-context.mjs';
 import { MemoryStore, renderMemoryBlock, isMemorable, evidenceTokens } from './memory.mjs';
 import { EmotionStore, analyzeKeywords, buildAnalysisPrompt, extractAnalysis } from './emotion-store.mjs';
@@ -1103,10 +1103,10 @@ export class WechatRuntime {
   /**
    * 群聊里这条消息该不该回。
    *
-   * 私聊只看开关。群聊有四档，`smart` 是新增的中间地带：
-   * 被 @ / 被引用 / 被叫名字 一律回；否则按「像在跟人说话 + 提问 + 兴趣词」
-   * 打分，够阈值才回。判错方向时宁可沉默 —— 一个多嘴的机器人在群里
-   * 比一个安静的更难忍受。
+   * 私聊只看开关。群聊有 off / mention / smart / trigger / all 档：
+   * trigger 只有明确触发才回（@本人、引用、拍一拍、名字、触发词）；
+   * smart 按「像在跟人说话 + 提问 + 兴趣词」打分，够阈值才回。
+   * 判错方向时宁可沉默 —— 一个多嘴的机器人在群里比一个安静的更难忍受。
    */
   #shouldReplyTo(message, { track = true, followUp = false } = {}) {
     const reply = this.config.reply;
@@ -1118,6 +1118,16 @@ export class WechatRuntime {
       decision = { reply: true, score: null, detail: 'all' };
     } else if (mode === 'off') {
       decision = { reply: false, score: null, detail: 'off' };
+    } else if (mode === 'trigger') {
+      // 明确触发模式：@ 她本人 / 引用她 / 拍一拍她 / 叫名字 / 触发词；
+      // @全体、图片自动识图、180 秒续聊都不算触发。
+      const trigger = triggerDecision(message, {
+        selfId: this.config.selfId,
+        selfNames: reply.selfNames ?? [],
+        triggerWords: reply.triggerWords ?? [],
+        quotedSelf: Boolean(message.replyId) && this.#quotedIsSelf(message),
+      });
+      decision = { ...trigger, score: null };
     } else if (reply.vision !== false
       && Array.isArray(reply.visionGroups)
       && reply.visionGroups.includes(message.peerId)
@@ -1268,7 +1278,10 @@ ${message.text}`;
         }
       } catch { /* 读归档失败就按原来的闸门走 */ }
     }
-    const shouldReply = (message.text.trim() || hasPicture) && this.#shouldReplyTo(message, { followUp });
+    const hasDirectTrigger = message.mentionedSelf === true
+      || message.pattedSelf === true
+      || (Boolean(message.replyId) && this.#quotedIsSelf(message));
+    const shouldReply = (message.text.trim() || hasPicture || hasDirectTrigger) && this.#shouldReplyTo(message, { followUp });
     if (!shouldReply) return {};
     // Auto-collect runs on the archived message, before the reply is even queued:
     // it is independent of whether this conversation gets answered, and a failed
@@ -1349,7 +1362,12 @@ ${message.text}`;
         senderId: String(lastIn.senderId),
         text: String(lastIn.text ?? ''),
         mentioned: Boolean(lastIn.mentioned),
+        mentionedSelf: Boolean(lastIn.mentionedSelf),
+        mentionedAll: Boolean(lastIn.mentionedAll),
+        mentionedOthers: Boolean(lastIn.mentionedOthers),
+        pattedSelf: Boolean(lastIn.pattedSelf),
         replyId: String(lastIn.replyId ?? ''),
+        ...(lastIn.quoted ? { quoted: lastIn.quoted } : {}),
         images: recentImages,
       }, { track: false });
       if (!replies) continue;
@@ -1362,7 +1380,12 @@ ${message.text}`;
         kind: conversation.kind, peerId: conversation.peerId,
         senderId: String(lastIn.senderId), nickname: lastIn.nickname,
         messageId: String(lastIn.messageId), text: lastIn.text,
-        time: lastIn.time, mentioned: Boolean(lastIn.mentioned), direction: 'in',
+        time: lastIn.time, mentioned: Boolean(lastIn.mentioned),
+        mentionedSelf: Boolean(lastIn.mentionedSelf),
+        mentionedAll: Boolean(lastIn.mentionedAll),
+        mentionedOthers: Boolean(lastIn.mentionedOthers),
+        pattedSelf: Boolean(lastIn.pattedSelf),
+        direction: 'in',
         // 引用和图片也要带回来。
         // 以前只塞 kind/peer/sender/text/mentioned：
         //   - 一条「仅因为引用了她」才过闸的消息，重启后重算会失败，不再回复；
