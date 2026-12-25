@@ -1665,7 +1665,7 @@ window.__ModuleLoader__.load({
             h(Switch, { checked: form.replyPrivate, onChange: patch("replyPrivate") }),
           ),
           h("div", { className: "row" },
-            h("div", null, h("div", { className: "lbl" }, "群聊回复"), h("div", { className: "hint" }, "默认关闭；trigger = 只有明确触发才回（@她本人 / 引用她 / 拍一拍她 / 叫名字 / 触发词，@全体不算）；smart = 评分判断；mention = 仅 @；all = 每条都回")),
+            h("div", null, h("div", { className: "lbl" }, "群聊回复"), h("div", { className: "hint" }, "默认关闭；trigger = 明确触发才开聊（@她本人 / 引用她 / 拍一拍她 / 叫名字 / 触发词），之后同一个人语义相关的续聊会自动接（不限时）；smart = 评分判断；mention = 仅 @；all = 每条都回")),
             h("select", { value: form.replyGroup, onChange: (e) => patch("replyGroup")(e.target.value) },
               h("option", { value: "off" }, "不回复（只归档）"),
               h("option", { value: "trigger" }, "仅明确触发时回复（推荐）"),
@@ -1684,7 +1684,7 @@ window.__ModuleLoader__.load({
                   h("div", null, h("div", { className: "lbl" }, "触发词"), h("div", { className: "hint" }, "消息里出现这些词就回，逗号分隔（例如 帮我, 帮忙）")),
                   h("input", { type: "text", placeholder: "帮我, 帮忙", value: form.triggerWords || "", onChange: (e) => patch("triggerWords")(e.target.value) }),
                 ),
-                h("div", { className: "hint" }, "群聊只有明确触发才回复；@全体、单独发图、别人接话都不触发。触发条件：单独 @ 她、引用她的消息、拍一拍她、叫她的名字、出现触发词。"),
+                h("div", { className: "hint" }, "先明确触发才开聊（单独 @ 她、引用她的消息、拍一拍她、叫她的名字、出现触发词；@全体不算）。她回复过你之后，同一个人的后续消息按语义相关性自动续聊，不限时；不相关不接。管理员或正在聊的人说“闭嘴/别说了”会停止续聊。"),
               )
             : null,
           form.replyGroup === "smart"

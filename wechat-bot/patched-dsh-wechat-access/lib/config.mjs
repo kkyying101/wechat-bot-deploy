@@ -153,7 +153,8 @@ export function normalizeConfig(raw, filePath = defaultConfigPath()) {
     // 而且是拿她的身份在公开群里说话，风险比私聊大得多。要开自己开。
     group: raw.reply?.group ?? 'off',
     // 按群覆盖回复模式：{ "xxx@chatroom": "all" | "smart" | "trigger" | "mention" | "off" }。
-    // trigger = 只有明确触发才回（@她本人/引用她/拍一拍她/叫她名字/触发词）。
+    // trigger = 明确触发才开聊（@她本人/引用她/拍一拍她/叫她名字/触发词）；
+    // 她回复过同一个人之后，语义相关的后续可自动续聊（不按时间窗口）。
     groupModes: Object.fromEntries(Object.entries(raw.reply?.groupModes ?? {})
       .filter(([id, mode]) => /@chatroom$/.test(String(id)) && ['off', 'mention', 'smart', 'trigger', 'all'].includes(mode))
       .map(([id, mode]) => [String(id), mode])),

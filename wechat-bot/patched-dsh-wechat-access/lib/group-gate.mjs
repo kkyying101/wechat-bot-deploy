@@ -130,6 +130,35 @@ export function triggerDecision(message, { selfId = '', selfNames = [], triggerW
 }
 
 /**
+ * 群聊里的明确“闭嘴”指令。accept() 只会让管理员或当前续聊对象用它来停掉续聊；
+ * 命中后不回复。
+ */
+export function isStopCommand(text, { selfId = '', selfNames = [] } = {}) {
+  let s = String(text ?? '').trim().toLowerCase();
+  if (!s) return false;
+  s = s.replace(/[@＠][^\s@＠]+/g, ' ');
+  const names = [selfId, ...(Array.isArray(selfNames) ? selfNames : [])]
+    .map((n) => String(n ?? '').trim().toLowerCase())
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length);
+  for (const name of names) s = s.split(name).join(' ');
+  s = s.replace(/[。.!！?？~～，,、…\s]+/g, '');
+  if (!s) return false;
+  return /^(?:你|你们)?(?:给我)?(?:闭嘴|住口|别说了|别说话|别吵了?|安静(?:一点|点)?|消停(?:一点|点)?|别回了?|不用回了?|不要再?说了?|少说两句|停(?:下|止)?|收声|shutup|bequiet|stop)(?:吧|啊|呀|了|啦|行吗|好不好|好吗|吧你)?$/.test(s);
+}
+
+/** 解析续聊相关性分类器的回答；失败或模糊一律按“不相关”处理。 */
+export function parseRelevanceAnswer(raw) {
+  const text = String(raw ?? '').trim();
+  if (!text) return false;
+  const keyed = text.match(/["']?related["']?\s*[:：]\s*(true|false)/i);
+  if (keyed) return keyed[1].toLowerCase() === 'true';
+  if (/^\s*(true|false)\s*$/i.test(text)) return /true/i.test(text);
+  if (/\btrue\b/i.test(text) && !/\bfalse\b/i.test(text)) return true;
+  return false;
+}
+
+/**
  * Score one group message.
  *
  * Returns `{ reply, score, reason, detail }`. `reason` is the strongest single
